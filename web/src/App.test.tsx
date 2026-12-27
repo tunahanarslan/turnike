@@ -18,14 +18,21 @@ const hold = (over: Partial<Hold> = {}): Hold => ({
   decidedAt: null,
   decidedBy: null,
   note: null,
+  digestAt: null,
   ...over,
 });
 
 /** The server of the test: what it answers, and what it was asked. */
-let server: { signedIn: boolean; waiting: Hold[]; answerStatus: number; posts: { path: string; body: unknown }[] };
+let server: {
+  signedIn: boolean;
+  waiting: Hold[];
+  digest: Hold[];
+  answerStatus: number;
+  posts: { path: string; body: unknown }[];
+};
 
 beforeEach(() => {
-  server = { signedIn: true, waiting: [], answerStatus: 200, posts: [] };
+  server = { signedIn: true, waiting: [], digest: [], answerStatus: 200, posts: [] };
   localStorage.clear();
   localStorage.setItem("turnike-language", "en");
   location.hash = "";
@@ -33,11 +40,13 @@ beforeEach(() => {
     if (init?.method === "POST") {
       server.posts.push({ path, body: JSON.parse(String(init.body)) });
       if (server.answerStatus === 200) server.waiting = [];
-      return Response.json({}, { status: server.answerStatus });
+      if (path.startsWith("/api/digest/")) server.digest = server.digest.slice(2);
+      return Response.json({ done: 2, missed: 1 }, { status: server.answerStatus });
     }
     if (!server.signedIn) return Response.json({ error: "sign in first" }, { status: 401 });
     if (path === "/api/me") return Response.json({ name: "Ayşe" });
     if (path === "/api/holds?list=waiting") return Response.json(server.waiting);
+    if (path === "/api/holds?list=digest") return Response.json(server.digest);
     if (path === "/api/log/check")
       return Response.json({ ok: false, entries: 3, seq: 4, problem: "entry 4 is missing" });
     if (path.startsWith("/api/log?")) {
@@ -165,6 +174,42 @@ test("a changed description of a tool asks another question than a call", async 
   fireEvent.click(within(card).getByRole("button", { name: "Keep the tool off" }));
   expect((await screen.findByRole("status")).textContent).toContain("The tool stays off.");
   expect(server.posts[0]?.path).toBe("/api/holds/1/reject");
+});
+
+const collected = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+
+test("the summary is one card with many calls, and only the marked ones are answered", async () => {
+  server.waiting = [hold()];
+  server.digest = ["7", "8", "9"].map((id) =>
+    hold({ id, argsHash: `hash-${id}`, agent: "report-bot", tool: "office__create_ticket", digestAt: collected(-1) }),
+  );
+  render(<App />);
+  const summary = await screen.findByRole("article", { name: "Daily summary, 3 calls" });
+  await waitFor(() => expect(document.title).toBe("(2) Turnike"));
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  const approve = within(summary).getByRole("button", { name: "Approve 0 marked" });
+  expect(approve).toHaveProperty("disabled", true);
+
+  fireEvent.click(within(summary).getByRole("checkbox", { name: /3 × report-bot/ }));
+  fireEvent.click(within(summary).getByRole("checkbox", { name: "Mark call 3 of create_ticket" }));
+  fireEvent.click(within(summary).getByRole("button", { name: "Approve 2 marked" }));
+  expect((await within(summary).findByRole("status")).textContent).toBe("Approved: 2. No longer waiting: 1.");
+  expect(server.posts).toEqual([
+    {
+      path: "/api/digest/approve",
+      body: { holds: ["7", "8"].map((id) => ({ id, argsHash: `hash-${id}` })), note: "" },
+    },
+  ]);
+});
+
+test("before its time the summary is one quiet line that can be opened", async () => {
+  server.digest = [hold({ digestAt: collected(60) })];
+  render(<App />);
+  expect((await screen.findByText(/1 call of low risk is collected/)).textContent).toContain("Show now");
+  expect(screen.queryByRole("article")).toBeNull();
+  expect(document.title).toBe("Turnike");
+  fireEvent.click(screen.getByRole("button", { name: "Show now" }));
+  expect(screen.getByRole("article", { name: "Daily summary, 1 call" })).toBeTruthy();
 });
 
 test("the log shows what was found in the answer of a tool", async () => {

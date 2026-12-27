@@ -23,6 +23,8 @@ export type Hold = {
   decidedAt: Date | null;
   decidedBy: string | null;
   note: string | null;
+  /** When a person is asked, for calls that go into the daily summary. */
+  digestAt: Date | null;
 };
 
 type Row = {
@@ -38,6 +40,7 @@ type Row = {
   decided_at: Date | null;
   decided_by: string | null;
   note: string | null;
+  digest_at: Date | null;
 };
 
 const fromRow = (row: Row): Hold => ({
@@ -53,18 +56,40 @@ const fromRow = (row: Row): Hold => ({
   decidedAt: row.decided_at,
   decidedBy: row.decided_by,
   note: row.note,
+  digestAt: row.digest_at,
 });
 
 const about = (hold: Hold) => ({ call: hold.id, agent: hold.agent, tool: hold.tool, argsHash: hold.argsHash });
 
 type NewHold = Pick<Hold, "agent" | "tool" | "args" | "argsHash" | "rules">;
+type Digest = { at: string; timeZone: string; maxWaitingPerAgent: number };
 type Limits = { expireMinutes: number; maxWaitingPerAgent: number };
+
+const DAY_SECONDS = 24 * 60 * 60;
+
+/** The database counts the days, so that all gateways agree and the change to summer time is no special case. */
+async function nextDigest(tx: Tx, { at, timeZone }: Digest): Promise<Date> {
+  const { rows } = await tx.query<{ today: Date; tomorrow: Date; over: boolean }>(
+    `SELECT today, tomorrow, today <= now() AS over FROM (
+       SELECT (day + $2::time) AT TIME ZONE $1 AS today, (day + 1 + $2::time) AT TIME ZONE $1 AS tomorrow
+         FROM (SELECT (now() AT TIME ZONE $1)::date AS day)) AS days`,
+    [timeZone, at],
+  );
+  const { today, tomorrow, over } = rows[0] as { today: Date; tomorrow: Date; over: boolean };
+  return over ? tomorrow : today;
+}
 
 /**
  * The hold that belongs to this exact call, or a new one. An agent that asks again with the same arguments must meet
  * its earlier question, also when that was on another gateway that no longer exists.
  */
-export async function openHold(db: Db, key: string, call: NewHold, limits: Limits): Promise<Hold | "too many"> {
+export async function openHold(
+  db: Db,
+  key: string,
+  call: NewHold,
+  limits: Limits,
+  digest?: Digest,
+): Promise<Hold | "too many"> {
   return transaction(db, async (tx) => {
     // Two identical calls at the same moment must not create two questions.
     await tx.query("SELECT pg_advisory_xact_lock(4202, hashtext($1))", [call.agent]);
@@ -79,14 +104,17 @@ export async function openHold(db: Db, key: string, call: NewHold, limits: Limit
     if (rows[0]) return fromRow(rows[0]);
 
     const waiting = await tx.query<{ n: number }>(
-      "SELECT count(*)::int AS n FROM holds WHERE agent = $1 AND status = 'waiting'",
-      [call.agent],
+      "SELECT count(*)::int AS n FROM holds WHERE agent = $1 AND status = 'waiting' AND (digest_at IS NOT NULL) = $2",
+      [call.agent, digest !== undefined],
     );
-    if ((waiting.rows[0]?.n ?? 0) >= limits.maxWaitingPerAgent) return "too many";
+    if ((waiting.rows[0]?.n ?? 0) >= (digest ?? limits).maxWaitingPerAgent) return "too many";
+    const digestAt = digest ? await nextDigest(tx, digest) : null;
 
     const created = await tx.query<Row>(
-      `INSERT INTO holds (id, status, agent, tool, args, args_hash, rules, expires_at)
-       VALUES ($1, 'waiting', $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING *`,
+      // A summary that nobody answered before the next one comes is a no.
+      `INSERT INTO holds (id, status, agent, tool, args, args_hash, rules, expires_at, digest_at)
+       VALUES ($1, 'waiting', $2, $3, $4, $5, $6,
+               coalesce($8::timestamptz, now()) + make_interval(secs => $7), $8) RETURNING *`,
       [
         randomUUID(),
         call.agent,
@@ -94,11 +122,18 @@ export async function openHold(db: Db, key: string, call: NewHold, limits: Limit
         canonical(call.args),
         call.argsHash,
         JSON.stringify(call.rules),
-        limits.expireMinutes * 60,
+        digest ? DAY_SECONDS : limits.expireMinutes * 60,
+        digestAt,
       ],
     );
     const hold = fromRow(created.rows[0] as Row);
-    await append(tx, key, { event: "held", ...about(hold), args: hold.args, rules: hold.rules });
+    await append(tx, key, {
+      event: "held",
+      ...about(hold),
+      args: hold.args,
+      rules: hold.rules,
+      ...(digestAt && { detail: `for the summary at ${digestAt.toISOString()}` }),
+    });
     return hold;
   });
 }
@@ -133,9 +168,17 @@ export async function answerHold(
     // The condition on the status makes the first answer count when two people click at the same moment.
     const updated = await tx.query<Row>(
       `UPDATE holds SET status = $2, decided_at = now(), decided_by = $3, note = $4,
-                        usable_until = CASE WHEN $2 = 'approved' THEN now() + make_interval(secs => $5) END
+                        usable_until = CASE WHEN $2 = 'approved'
+                          THEN now() + make_interval(secs => CASE WHEN digest_at IS NULL THEN $5::float ELSE $6::float END) END
         WHERE id = $1 AND status = 'waiting' AND expires_at > now() RETURNING *`,
-      [answer.id, answer.approve ? "approved" : "rejected", answer.by, answer.note || null, approvalMinutes * 60],
+      [
+        answer.id,
+        answer.approve ? "approved" : "rejected",
+        answer.by,
+        answer.note || null,
+        approvalMinutes * 60,
+        DAY_SECONDS,
+      ],
     );
     if (!updated.rows[0]) return "not waiting";
     const hold = fromRow(updated.rows[0]);
@@ -200,12 +243,16 @@ export async function expireOld(tx: Tx, key: string): Promise<number> {
   return rows.length;
 }
 
-export async function listHolds(db: Db, which: "waiting" | "answered"): Promise<Hold[]> {
-  const { rows } = await db.query<Row>(
-    which === "waiting"
-      ? "SELECT * FROM holds WHERE status = 'waiting' AND expires_at > now() ORDER BY created_at LIMIT 200"
-      : "SELECT * FROM holds WHERE status <> 'waiting' ORDER BY coalesce(decided_at, expires_at) DESC LIMIT 30",
-  );
+const LISTS = {
+  waiting:
+    "SELECT * FROM holds WHERE status = 'waiting' AND expires_at > now() AND digest_at IS NULL ORDER BY created_at LIMIT 200",
+  digest: `SELECT * FROM holds WHERE status = 'waiting' AND expires_at > now() AND digest_at IS NOT NULL
+            ORDER BY digest_at, agent, tool, created_at LIMIT 500`,
+  answered: "SELECT * FROM holds WHERE status <> 'waiting' ORDER BY coalesce(decided_at, expires_at) DESC LIMIT 30",
+};
+
+export async function listHolds(db: Db, which: keyof typeof LISTS): Promise<Hold[]> {
+  const { rows } = await db.query<Row>(LISTS[which]);
   return rows.map(fromRow);
 }
 

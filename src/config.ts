@@ -27,6 +27,14 @@ const serverSchema = z.union([
   }),
 ]);
 
+const isTimeZone = (name: string) => {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
+  } catch {
+    return false;
+  }
+};
+
 const fileSchema = z.strictObject({
   agents: z.record(name, z.strictObject({ token: z.string().min(16, "a token needs at least 16 characters") })),
   servers: z.record(name, serverSchema),
@@ -40,8 +48,18 @@ const fileSchema = z.strictObject({
       approvalMinutes: z.number().positive().default(10),
       /** More waiting calls than this per agent are blocked, so nobody can bury the approvers. */
       maxWaitingPerAgent: z.number().int().positive().default(20),
+      /** Calls held by rules with "digest: true" are collected and asked about together, once a day. */
+      digest: z
+        .strictObject({
+          at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use a time like "17:00"'),
+          timeZone: z.string().refine(isTimeZone, "unknown time zone").default("UTC"),
+          maxWaitingPerAgent: z.number().int().positive().default(200),
+        })
+        .optional(),
     })
     .prefault({}),
+  /** Where to say that a call waits. The body is {"text": "..."}. */
+  notify: z.strictObject({ url: z.url(), language: z.enum(["en", "tr"]).default("en") }).optional(),
   rules: z.array(ruleSchema),
 });
 
@@ -71,12 +89,17 @@ export function parseConfig(text: string, env: NodeJS.ProcessEnv = process.env):
     ...raw,
     agents: fillIn(raw.agents, env),
     servers: fillIn(raw.servers, env),
+    ...(raw.notify !== undefined && { notify: fillIn(raw.notify, env) }),
   });
   if (!result.success) throw new Error(z.prettifyError(result.error));
 
   const names = result.data.rules.map((rule) => rule.name);
   const twice = names.find((rule, index) => names.indexOf(rule) !== index);
   if (twice) throw new Error(`there are two rules called ${twice}`);
+  const collected = result.data.rules.find((rule) => rule.digest);
+  if (collected && !result.data.holds.digest) {
+    throw new Error(`rule ${collected.name} has digest: true, but holds.digest does not say when the summary comes`);
+  }
   return { ...result.data, rules: result.data.rules.map(compileRule) };
 }
 

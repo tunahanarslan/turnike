@@ -26,6 +26,8 @@ export const ruleSchema = z.strictObject({
   onlyArgs: z.array(z.string()).optional(),
   /** Only for allow: more calls than this per day and agent are held. */
   perDay: z.number().int().positive().optional(),
+  /** Only for hold: low risk, so it can wait for the daily summary. Without this, a person is asked at once. */
+  digest: z.boolean().default(false),
   reason: z.union([z.string(), z.strictObject({ en: z.string(), tr: z.string() })]).optional(),
 });
 
@@ -109,6 +111,9 @@ export function compileRule(input: RuleInput): Rule {
   if (input.perDay !== undefined && input.action !== "allow") {
     throw new Error(`rule ${input.name}: perDay only makes sense with action: allow`);
   }
+  if (input.digest && input.action !== "hold") {
+    throw new Error(`rule ${input.name}: digest only makes sense with action: hold`);
+  }
   const agents = input.agents.map(glob);
   const tools = input.tools.map(glob);
   const conditions = Object.entries(input.when).map(([path, condition]) => {
@@ -142,6 +147,10 @@ export function decide(rules: Rule[], call: Call): Decision {
   }
   return { action: "hold", rules: [] };
 }
+
+/** A held call waits for the daily summary only when every rule that holds it says so. A call no rule knows never does. */
+export const canWait = ({ action, rules }: Decision): boolean =>
+  action === "hold" && rules.length > 0 && rules.every((rule) => rule.digest);
 
 /** True when this agent can never use the tool, whatever the arguments are. Such tools are not listed. */
 export function alwaysBlocked(rules: Rule[], agent: string, tool: string): boolean {

@@ -248,6 +248,41 @@ button:disabled {
 .outcome.rejectedNow {
   border-color: var(--stop);
 }
+.kind {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.kind h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.kind .mark,
+.kind li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+.kind input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0.15rem 0 0;
+}
+.kind ul {
+  max-height: 24rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.kind li {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+.kind li .args {
+  margin: 0;
+}
 .empty {
   padding: 3.5rem 0;
   text-align: center;

@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
 import { Args, Revealed } from "./Args.tsx";
 import * as api from "./api.ts";
-import { clock, relative, useLanguage, useTexts } from "./texts.ts";
+import { Digest } from "./Digest.tsx";
+import { clock, type Language, relative, useLanguage, useTexts } from "./texts.ts";
 
 type Outcome = "approvedNow" | "rejectedNow" | "notWaiting";
 
 /** The same name as in src/holds.ts, which the page cannot import because it needs the database. */
 const GATEWAY = "(turnike)";
 
-const parts = (tool: string) => {
+export const parts = (tool: string) => {
   const at = tool.indexOf("__");
   return { server: tool.slice(0, at), name: tool.slice(at + 2) };
 };
+
+export const reasonsOf = (hold: api.Hold, language: Language) =>
+  hold.reasons.flatMap((reason) => (reason ? [typeof reason === "string" ? reason : reason[language]] : []));
 
 function Card({ hold, now, onAnswered }: { hold: api.Hold; now: number; onAnswered: (outcome: Outcome) => void }) {
   const t = useTexts();
@@ -34,9 +38,7 @@ function Card({ hold, now, onAnswered }: { hold: api.Hold; now: number; onAnswer
     }
   }
 
-  const reasons = hold.reasons.flatMap((reason) =>
-    reason ? [typeof reason === "string" ? reason : reason[language]] : [],
-  );
+  const reasons = reasonsOf(hold, language);
   // The gateway asks about the tool itself. No agent waits for this answer.
   const aboutTool = hold.agent === GATEWAY;
   const title = aboutTool ? t.toolChanged(name, server) : t.wantsTo(hold.agent, name, server);
@@ -108,12 +110,14 @@ function Answered({ holds }: { holds: api.Hold[] }) {
   );
 }
 
-export function Waiting({ holds, now, reload }: { holds: api.Hold[]; now: number; reload: () => void }) {
+type WaitingProps = { holds: api.Hold[]; digest: api.Hold[]; now: number; reload: () => void };
+
+export function Waiting({ holds, digest, now, reload }: WaitingProps) {
   const t = useTexts();
   const [outcomes, setOutcomes] = useState<Map<string, { hold: api.Hold; outcome: Outcome }>>(new Map());
   const [answered, setAnswered] = useState<api.Hold[]>([]);
 
-  const ids = holds.map((hold) => hold.id).join();
+  const ids = [...holds, ...digest].map((hold) => hold.id).join();
   // A changed list of waiting calls means that some were answered.
   useEffect(() => {
     api.answeredHolds().then(setAnswered, () => {});
@@ -127,7 +131,7 @@ export function Waiting({ holds, now, reload }: { holds: api.Hold[]; now: number
   const list = [...shown.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return (
     <>
-      {holds.length === 0 && outcomes.size === 0 && (
+      {holds.length === 0 && digest.length === 0 && outcomes.size === 0 && (
         <div className="empty">
           <p>{t.nothing}</p>
           <p className="quiet">{t.nothingMore}</p>
@@ -159,6 +163,7 @@ export function Waiting({ holds, now, reload }: { holds: api.Hold[]; now: number
           />
         );
       })}
+      <Digest holds={digest} now={now} reload={reload} />
       <Answered holds={answered} />
     </>
   );

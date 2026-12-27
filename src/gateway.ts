@@ -9,7 +9,7 @@ import { type Args, canonical, fingerprint } from "./json.ts";
 import { countUse } from "./limits.ts";
 import { append, type NewEntry } from "./log.ts";
 import { mask, maskText } from "./mask.ts";
-import { alwaysBlocked, decide, type Rule } from "./rules.ts";
+import { alwaysBlocked, canWait, decide, type Rule } from "./rules.ts";
 import { callsTotal, forwardSeconds, foundTotal, inSpan, ownSeconds } from "./telemetry.ts";
 import type { Target, Upstreams } from "./upstreams.ts";
 
@@ -30,6 +30,12 @@ function answerText(hold: Hold): string {
   const note = hold.note ? ` Their note: ${hold.note}` : "";
   switch (hold.status) {
     case "waiting":
+      if (hold.digestAt && hold.digestAt.getTime() > Date.now()) {
+        return (
+          `Not done yet: this call is collected for the daily summary, which a person gets at ${hold.digestAt.toISOString()} ` +
+          `(hold ${hold.id}). Go on with other work, and call the same tool again with exactly the same arguments after that.`
+        );
+      }
       return (
         `Not done yet: this call waits for a person to approve it (hold ${hold.id}). ` +
         "Call the same tool again with exactly the same arguments to get the answer. " +
@@ -132,7 +138,8 @@ export class Gateway {
     if (target === "away") return refusal("The server behind this tool cannot be reached. The call was not made.");
     if (!target) return refusal(`There is no tool called ${tool}.`);
 
-    const { action, rules } = decide(config.rules, { agent, tool, args });
+    const decision = decide(config.rules, { agent, tool, args });
+    const { action, rules } = decision;
     const argsHash = fingerprint(logKey, "args", `${tool}\n${canonical(args)}`);
     const call = { agent, tool, args: mask(args), argsHash };
     const block = async (why: Partial<NewEntry>) => {
@@ -165,15 +172,17 @@ export class Gateway {
       why = [`${full} (daily limit reached)`];
     }
 
-    const hold = await openHold(db, logKey, { ...call, rules: why }, config.holds);
+    const digest = canWait(decision) ? config.holds.digest : undefined;
+    const hold = await openHold(db, logKey, { ...call, rules: why }, config.holds, digest);
     if (hold === "too many") {
       await block({ detail: "too many calls of this agent wait already" });
       return refusal("Too many of your calls already wait for a person. The call was not made.");
     }
     // The line says which gateway holds the open connection. The test that kills a pod looks for it.
     if (hold.status === "waiting") console.log(JSON.stringify({ message: "waiting", hold: hold.id, agent, tool }));
+    const nobodyLooks = hold.digestAt !== null && hold.digestAt.getTime() > Date.now();
     const answered =
-      hold.status === "waiting"
+      hold.status === "waiting" && !nobodyLooks
         ? await inSpan("turnike wait for a person", () =>
             waitForAnswer(db, logKey, hold.id, config.holds.waitSeconds * 1000, signal),
           )

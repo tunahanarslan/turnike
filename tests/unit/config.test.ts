@@ -21,6 +21,24 @@ test("a missing variable, a short token and an unknown word are errors", () => {
   expect(() => parseConfig(minimal("hold: { waitSeconds: 5 }"), env)).toThrow("hold");
 });
 
+test("a summary needs a time, and only held calls can wait for it", () => {
+  const digest =
+    (rule: string, holds = "") =>
+    () =>
+      parseConfig(minimal(holds).replace("rules: []", `rules: [{ name: a, tools: [x], digest: true, ${rule} }]`), env);
+  const at = (time: string, zone: string) => `holds: { digest: { at: "${time}", timeZone: "${zone}" } }`;
+  expect(digest("action: hold")).toThrow("holds.digest does not say when");
+  expect(digest("action: allow", at("17:00", "UTC"))).toThrow("only makes sense with action: hold");
+  expect(digest("action: hold", at("25:00", "UTC"))).toThrow("use a time like");
+  expect(digest("action: hold", at("17:00", "Europe/Atlantis"))).toThrow("unknown time zone");
+  expect(digest("action: hold", at("17:00", "Europe/Istanbul"))().holds.digest?.maxWaitingPerAgent).toBe(200);
+});
+
+test("the address for messages can come from the environment, because it is a secret", () => {
+  const config = parseConfig(minimal('notify: { url: "${CHAT_URL}" }'), { ...env, CHAT_URL: "https://chat.example/x" });
+  expect(config.notify).toEqual({ url: "https://chat.example/x", language: "en" });
+});
+
 test("two rules with one name are an error, because the log only shows the name", () => {
   const twice = minimal().replace(
     "rules: []",

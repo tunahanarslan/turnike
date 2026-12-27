@@ -8,7 +8,7 @@ import type { Auth } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { Db } from "./db.ts";
 import type { Gateway } from "./gateway.ts";
-import { answerHold, listHolds } from "./holds.ts";
+import { type Answer, answerHold, listHolds } from "./holds.ts";
 import { recent, verify } from "./log.ts";
 import { entriesBetween, summarize, toCsv } from "./report.ts";
 import type { Reason } from "./rules.ts";
@@ -26,6 +26,14 @@ type Parts = {
 
 const answerSchema = z.strictObject({
   argsHash: z.string(),
+  note: z.string().trim().max(500).default(""),
+});
+
+const manyAnswersSchema = z.strictObject({
+  holds: z
+    .array(z.strictObject({ id: z.uuid(), argsHash: z.string() }))
+    .min(1)
+    .max(500),
   note: z.string().trim().max(500).default(""),
 });
 
@@ -98,10 +106,11 @@ export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir
   const reasons = new Map([...config.rules.map((rule) => [rule.name, rule.reason] as const), ...OUR_REASONS]);
   const api = new Hono<{ Variables: { person: { subject: string; name: string } } }>()
     .use(auth.required)
-    .use(bodyLimit({ maxSize: 10_000 }))
+    .use(bodyLimit({ maxSize: 100_000 }))
     .get("/me", (c) => c.json({ name: c.get("person").name }))
     .get("/holds", async (c) => {
-      const holds = await listHolds(db, c.req.query("list") === "answered" ? "answered" : "waiting");
+      const which = z.enum(["waiting", "digest", "answered"]).catch("waiting").parse(c.req.query("list"));
+      const holds = await listHolds(db, which);
       return c.json(holds.map((hold) => ({ ...hold, reasons: hold.rules.map((rule) => reasons.get(rule) ?? null) })));
     })
     .post("/holds/:id/:answer{approve|reject}", async (c) => {
@@ -129,6 +138,25 @@ export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir
       );
       answerSeconds.record(rows[0]?.s ?? 0, { answer: c.req.param("answer") });
       return c.json({ ok: true });
+    })
+    // One click for many calls of the summary. Every call still gets its own answer and its own entry in the log.
+    .post("/digest/:answer{approve|reject}", async (c) => {
+      const body = manyAnswersSchema.safeParse(await c.req.json().catch(() => null));
+      if (!body.success) return c.json({ error: "bad request" }, 400);
+      const person = c.get("person");
+      const results: Answer[] = [];
+      for (const { id, argsHash } of body.data.holds) {
+        const answer = {
+          id,
+          approve: c.req.param("answer") === "approve",
+          seenHash: argsHash,
+          by: `${person.name} (${person.subject})`,
+          note: body.data.note,
+        };
+        results.push(await answerHold(db, logKey, answer, config.holds.approvalMinutes));
+      }
+      const done = results.filter((result) => result === "done").length;
+      return c.json({ done, missed: results.length - done });
     })
     .get("/log", async (c) => {
       const before = Number(c.req.query("before")) || undefined;

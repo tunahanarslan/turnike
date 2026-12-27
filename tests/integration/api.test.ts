@@ -4,7 +4,8 @@ import { Auth } from "../../src/auth.ts";
 import type { Db } from "../../src/db.ts";
 import { sha256 } from "../../src/gateway.ts";
 import { verify } from "../../src/log.ts";
-import { call, KEY, newDatabase, startGateway, waitingHold } from "./setup.ts";
+import { compileRule, ruleSchema } from "../../src/rules.ts";
+import { call, events, KEY, newDatabase, startGateway, textOf, waitingHold } from "./setup.ts";
 
 const URL_ = "http://turnike.test";
 let db: Db;
@@ -136,6 +137,40 @@ test("sign out ends the session on the server", async () => {
 test("a sign in can only be finished by the browser that started it", async () => {
   const response = await app.request(`${URL_}/auth/callback?code=x&state=y`);
   expect(response.headers.get("location")).toBe("/?error=sign-in");
+});
+
+test("many calls of the summary are answered with one click, and each has its own entry in the log", async () => {
+  one.config.holds.digest = { at: "17:00", timeZone: "UTC", maxWaitingPerAgent: 200 };
+  one.config.rules.push(
+    compileRule(ruleSchema.parse({ name: "later", action: "hold", tools: ["shop__change_address"], digest: true })),
+  );
+  const client = await one.connect();
+  const addresses = Array.from({ length: 30 }, (_, i) => ({ orderId: "A-1", address: `Street ${i}` }));
+  await Promise.all(addresses.map((args) => call(client, "shop__change_address", args)));
+
+  const cookie = await ayse();
+  const list = await app.request(`${URL_}/api/holds?list=digest`, { headers: { cookie } });
+  const holds = ((await list.json()) as { id: string; argsHash: string }[]).map(({ id, argsHash }) => ({
+    id,
+    argsHash,
+  }));
+  expect(holds).toHaveLength(30);
+  const wrong = { id: holds[0]?.id, argsHash: "of something else" };
+  const all = (answer: string, some: object[], origin?: string) =>
+    post(`/api/digest/${answer}`, cookie, { holds: some, note: "looked at all" }, origin);
+
+  expect((await all("approve", holds, "https://evil.example")).status).toBe(403);
+  expect((await all("approve", [])).status).toBe(400);
+  expect((await post("/api/digest/approve", "", { holds })).status).toBe(401);
+  expect(await (await all("approve", [wrong, ...holds.slice(1)])).json()).toEqual({ done: 29, missed: 1 });
+  // The second click comes too late for all but the first one.
+  expect(await (await all("reject", holds)).json()).toEqual({ done: 1, missed: 29 });
+
+  const entries = await events(db);
+  expect(entries.filter((entry) => entry.event === "approved" && entry.by === "Ayşe (1)")).toHaveLength(29);
+  expect(entries.filter((entry) => entry.event === "rejected")).toHaveLength(1);
+  expect(textOf(await call(client, "shop__change_address", addresses[5] ?? {}))).toBe('"address changed"');
+  expect(one.done).toHaveLength(1);
 });
 
 test("only files of the page are served", async () => {

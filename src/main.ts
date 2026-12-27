@@ -14,6 +14,7 @@ const [
   { Gateway },
   holds,
   log,
+  { notify },
   telemetry,
   { Upstreams },
 ] = await Promise.all([
@@ -25,6 +26,7 @@ const [
   import("./gateway.ts"),
   import("./holds.ts"),
   import("./log.ts"),
+  import("./notify.ts"),
   import("./telemetry.ts"),
   import("./upstreams.ts"),
 ]);
@@ -50,6 +52,11 @@ const expire = setInterval(
   quietly("expire", () => transaction(db, (tx) => holds.expireOld(tx, logKey))),
   5_000,
 );
+const { notify: to, rules } = config;
+const tell = setInterval(
+  quietly("notify", async () => to && notify(db, { notify: to, rules }, publicUrl)),
+  2_000,
+);
 // The newest hash also goes to the output of the process. Kept there, it proves later that no entry was removed.
 const printHead = setInterval(
   quietly("log head", async () => {
@@ -66,6 +73,7 @@ const server = serve({ fetch: app.fetch, port, hostname: process.env.HOST ?? "0.
 
 async function stop(): Promise<void> {
   clearInterval(expire);
+  clearInterval(tell);
   clearInterval(printHead);
   // Open calls end now. Their holds stay in the database, and the agents ask again on another gateway.
   await gateway.close();

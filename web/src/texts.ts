@@ -35,6 +35,17 @@ const en = {
   rejectedNow: "Rejected. The agent is told so.",
   notWaiting: "This call is no longer waiting. Somebody else answered it, or its time was over.",
   failed: "That did not work. Nothing was decided.",
+  summary: (n: number) => (n === 1 ? "Daily summary, 1 call" : `Daily summary, ${n} calls`),
+  collected: (n: number, when: string) =>
+    `${n === 1 ? "1 call of low risk is" : `${n} calls of low risk are`} collected for the summary on ${when}.`,
+  showNow: "Show now",
+  showLater: "Hide",
+  markOne: (n: number, tool: string) => `Mark call ${n} of ${tool}`,
+  approveMany: (n: number) => `Approve ${n} marked`,
+  rejectMany: (n: number) => `Reject ${n} marked`,
+  answeredMany: (how: "approve" | "reject", done: number, missed: number) =>
+    `${how === "approve" ? "Approved" : "Rejected"}: ${done}.${missed > 0 ? ` No longer waiting: ${missed}.` : ""}`,
+  failedMany: "That did not work. Some of the calls may be answered, the list shows what still waits.",
   earlier: "Answered before",
   status: {
     waiting: "waiting",
@@ -106,6 +117,16 @@ const tr: typeof en = {
   rejectedNow: "Reddedildi. Ajana da böyle söylenir.",
   notWaiting: "Bu çağrı artık beklemiyor. Ya başkası cevapladı ya da süresi doldu.",
   failed: "İşlem olmadı. Hiçbir karar verilmedi.",
+  summary: (n) => `Günlük özet, ${n} çağrı`,
+  collected: (n, when) => `Düşük riskli ${n} çağrı ${when} özeti için toplanıyor.`,
+  showNow: "Şimdi göster",
+  showLater: "Gizle",
+  markOne: (n, tool) => `${tool} için ${n}. çağrıyı işaretle`,
+  approveMany: (n) => `İşaretli ${n} çağrıyı onayla`,
+  rejectMany: (n) => `İşaretli ${n} çağrıyı reddet`,
+  answeredMany: (how, done, missed) =>
+    `${how === "approve" ? "Onaylanan" : "Reddedilen"}: ${done}.${missed > 0 ? ` Artık beklemeyen: ${missed}.` : ""}`,
+  failedMany: "İşlem yarım kalmış olabilir. Listede hâlâ duranlar cevaplanmadı.",
   earlier: "Daha önce cevaplananlar",
   status: {
     waiting: "bekliyor",

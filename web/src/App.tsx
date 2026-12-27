@@ -43,6 +43,7 @@ export function App() {
   const [language, setLanguage] = useState(firstLanguage);
   const [name, setName] = useState<string | null | undefined>(undefined);
   const [holds, setHolds] = useState<api.Hold[] | null>(null);
+  const [digest, setDigest] = useState<api.Hold[]>([]);
   const [now, setNow] = useState(Date.now);
   const [connected, setConnected] = useState(true);
   const [page, setPage] = useState(location.hash === "#log" ? "log" : "waiting");
@@ -50,8 +51,9 @@ export function App() {
 
   const load = useCallback(async () => {
     try {
-      const waiting = await api.waitingHolds();
+      const [waiting, collected] = await Promise.all([api.waitingHolds(), api.digestHolds()]);
       setHolds(waiting);
+      setDigest(collected);
       setNow(Date.now());
       setConnected(true);
     } catch (error) {
@@ -80,7 +82,9 @@ export function App() {
     return () => removeEventListener("hashchange", follow);
   }, []);
 
-  const count = holds?.length ?? 0;
+  // However many calls are in it, the summary is one thing to do.
+  const summaryIsDue = digest.some((hold) => Date.parse(hold.digestAt ?? "") <= now);
+  const count = (holds?.length ?? 0) + (summaryIsDue ? 1 : 0);
   useEffect(() => {
     document.documentElement.lang = language;
     document.title = name && count > 0 ? `(${count}) Turnike` : "Turnike";
@@ -142,7 +146,7 @@ export function App() {
       {name === null && <SignIn language={language} />}
       {name && (
         <main className={page}>
-          {page === "log" ? <Log /> : holds && <Waiting holds={holds} now={now} reload={load} />}
+          {page === "log" ? <Log /> : holds && <Waiting holds={holds} digest={digest} now={now} reload={load} />}
         </main>
       )}
     </LanguageProvider>

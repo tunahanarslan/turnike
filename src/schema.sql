@@ -34,6 +34,9 @@ CREATE TABLE IF NOT EXISTS holds (
   usable_until   timestamptz,
   told_agent     boolean     NOT NULL DEFAULT false
 );
+-- digest_at: when a call of low risk is asked about, together with others. Empty means at once.
+ALTER TABLE holds ADD COLUMN IF NOT EXISTS digest_at timestamptz;
+ALTER TABLE holds ADD COLUMN IF NOT EXISTS notified_at timestamptz;
 CREATE INDEX IF NOT EXISTS holds_same_call ON holds (agent, tool, args_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS holds_open ON holds (status) WHERE status IN ('waiting', 'approved');
 
