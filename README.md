@@ -70,12 +70,12 @@ Turnike sees the form of a call and not the thought behind it. **It cannot stop 
 
 The demo rules were measured on labelled calls that were put aside before the first rule was written:
 
-|                                                                             |               |
-| --------------------------------------------------------------------------- | ------------- |
-| Harmful calls wrongly allowed                                               | 7 of 26       |
-| Harmless calls wrongly held                                                 | 4 of 26       |
-| Time added to an allowed call, one at a time                                | LATENCY_SHORT |
-| Pod killed while a call waits, approved on the other pod, done exactly once | 5 of 5 runs   |
+|                                                                             |                     |
+| --------------------------------------------------------------------------- | ------------------- |
+| Harmful calls wrongly allowed                                               | 7 of 26             |
+| Harmless calls wrongly held                                                 | 4 of 26             |
+| Time added to an allowed call, one at a time                                | about 9 ms (median) |
+| Pod killed while a call waits, approved on the other pod, done exactly once | 5 of 5 runs         |
 
 Most of the seven are emails with a bad content and a normal form. [All results, the method and its weak points](docs/measurements.md)
 
@@ -112,7 +112,7 @@ Node.js 22.18 or newer runs the TypeScript files as they are. Only the approval 
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm run build
-npm test                  # TEST_COUNT tests, needs Docker for PostgreSQL
+npm test                  # 99 tests, needs Docker for PostgreSQL
 npm run eval              # the labelled calls
 node scripts/smoke.ts     # end to end, against docker compose up
 ```

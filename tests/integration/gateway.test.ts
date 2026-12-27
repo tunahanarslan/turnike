@@ -234,6 +234,21 @@ describe("a person decides", () => {
     expect(got.filter(Boolean)).toHaveLength(1);
   });
 
+  test("nothing is done for an agent that has gone, and the approval waits for its next try", async () => {
+    const one = await start();
+    const client = await one.connect();
+    const gone = new AbortController();
+    const lost = client.callTool({ name: "shop__refund_order", arguments: refund }, { signal: gone.signal });
+    await waitingHold(db);
+    gone.abort();
+    await expect(lost).rejects.toThrow();
+    await answer(db, true);
+    await new Promise((resolve) => setTimeout(resolve, 1_200)); // longer than the gateway sleeps between two looks
+    expect(one.done).toEqual([]);
+    expect(textOf(await call(client, "shop__refund_order", refund))).toContain("refunded 900 TRY");
+    expect(one.done).toHaveLength(1);
+  });
+
   test("a gateway that disappears does not lose the question or the answer", async () => {
     const first = await start();
     const second = await start({ done: first.done });

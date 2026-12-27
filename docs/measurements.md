@@ -28,7 +28,16 @@ The order of work is visible in the history of this repository. The calls came f
 
 [demo/latency.ts](../demo/latency.ts) calls the same tool directly and through Turnike, in turns, inside the Docker network of the demo. Each call that is allowed writes two entries to the log, and each of them is on disk before the call goes on.
 
-LATENCY_TABLE
+1500 calls each way, 27 December 2026, in milliseconds:
+
+|                                       | p50  | p95   | p99   |
+| ------------------------------------- | ---- | ----- | ----- |
+| One at a time, direct                 | 2.1  | 3.6   | 5.4   |
+| One at a time, through Turnike        | 10.8 | 15.2  | 20.3  |
+| Ten at the same time, direct          | 12.6 | 30.9  | 41.0  |
+| Ten at the same time, through Turnike | 72.7 | 133.0 | 158.2 |
+
+So a typical call takes about 9 ms longer when calls come one at a time, and about 60 ms longer when ten come together.
 
 The computer is a desktop with Windows 10 and Docker Desktop (6 processors and 8 GB for Docker), and other programs were running. With ten calls at the same time the calls wait for each other, because the log is one chain and only one entry can be added at a time. That is the price of a log in which every entry depends on the one before.
 
