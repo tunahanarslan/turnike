@@ -1,23 +1,6 @@
 import { metrics, type Span, SpanStatusCode, trace } from "@opentelemetry/api";
-import { PrometheusExporter } from "@opentelemetry/exporter-prometheus";
-import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
-import { NodeSDK } from "@opentelemetry/sdk-node";
 
-/**
- * Metrics for Prometheus on their own port, traces to OTEL_EXPORTER_OTLP_ENDPOINT if that is set.
- * Must run before the first request. Returns the function that sends what is left and stops.
- */
-export function startTelemetry(metricsPort: number): () => Promise<void> {
-  const sdk = new NodeSDK({
-    serviceName: "turnike",
-    metricReaders: [new PrometheusExporter({ port: metricsPort })],
-    ...(process.env.OTEL_EXPORTER_OTLP_ENDPOINT && { traceExporter: new OTLPTraceExporter() }),
-    instrumentations: [],
-  });
-  sdk.start();
-  return () => sdk.shutdown().catch(() => {});
-}
-
+// These counters count nothing if this file is loaded before start-telemetry.ts has run. See main.ts.
 const meter = metrics.getMeter("turnike");
 
 export const callsTotal = meter.createCounter("turnike_calls", {

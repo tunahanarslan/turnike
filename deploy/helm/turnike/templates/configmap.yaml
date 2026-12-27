@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "turnike.labels" . | nindent 4 }}
+data:
+  turnike.yaml: |- {{- required "config is empty: use --set-file config=turnike.yaml" .Values.config | nindent 4 }}

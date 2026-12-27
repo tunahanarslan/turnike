@@ -1,0 +1,81 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "turnike.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: {{- include "turnike.selector" . | nindent 6 }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels: {{- include "turnike.labels" . | nindent 8 }}
+      annotations:
+        # Changed rules start new pods.
+        checksum/config: {{ .Values.config | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "turnike.selector" . | nindent 14 }}
+      containers:
+        - name: turnike
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - { name: TURNIKE_CONFIG, value: /etc/turnike/turnike.yaml }
+            - { name: PUBLIC_URL, value: {{ required "publicUrl is empty" .Values.publicUrl | quote }} }
+            - { name: OIDC_ISSUER, value: {{ required "oidc.issuer is empty" .Values.oidc.issuer | quote }} }
+            {{- with .Values.oidc.internalUrl }}
+            - { name: OIDC_INTERNAL_URL, value: {{ . | quote }} }
+            {{- end }}
+            - { name: OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }} }
+            - { name: OIDC_ROLE, value: {{ .Values.oidc.role | quote }} }
+            {{- with .Values.otlpEndpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - { name: {{ $name }}, value: {{ $value | quote }} }
+            {{- end }}
+          envFrom:
+            - secretRef: { name: {{ required "existingSecret is empty" .Values.existingSecret }} }
+          ports:
+            - { name: http, containerPort: 4200 }
+            - { name: metrics, containerPort: 9464 }
+          # Alive does not ask the database: a restart would not bring the database back.
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 3
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          lifecycle:
+            # Time for the other nodes to stop sending new calls here.
+            preStop:
+              sleep: { seconds: 3 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: config, mountPath: /etc/turnike, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: {{ .Release.Name }} }

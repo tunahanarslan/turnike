@@ -1,0 +1,59 @@
+{
+  "realm": "turnike",
+  "displayName": "Turnike demo",
+  "enabled": true,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [{ "name": "turnike-approver", "description": "May see and answer held calls" }]
+  },
+  "clients": [
+    {
+      "clientId": "turnike",
+      "name": "Turnike",
+      "secret": "demo-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "publicClient": false,
+      "redirectUris": ["http://localhost:4200/auth/callback", "http://localhost:4205/auth/callback"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": {
+            "claim.name": "roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ayse",
+      "enabled": true,
+      "firstName": "Ayşe",
+      "lastName": "Demo",
+      "email": "ayse@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "demo-ayse" }],
+      "realmRoles": ["turnike-approver"]
+    },
+    {
+      "username": "can",
+      "enabled": true,
+      "firstName": "Can",
+      "lastName": "Demo",
+      "email": "can@example.com",
+      "emailVerified": true,
+      "credentials": [{ "type": "password", "value": "demo-can" }],
+      "realmRoles": []
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+apiVersion: v2
+name: turnike
+description: A gateway between AI agents and MCP servers, with rules, human approval and a log that shows changes
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.30.0-0"
+home: https://github.com/tunahanarslan/turnike

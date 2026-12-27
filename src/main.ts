@@ -1,8 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { startTelemetry } from "./telemetry.ts";
+import { startTelemetry } from "./start-telemetry.ts";
 
-// Before the other modules are loaded, because they create their counters when they are loaded.
+// Before the other modules are loaded: a counter that is created before the start counts nothing, without any error.
 const stopTelemetry = startTelemetry(Number(process.env.METRICS_PORT ?? 9464));
 
 const [

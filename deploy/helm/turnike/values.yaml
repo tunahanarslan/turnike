@@ -1,0 +1,46 @@
+image:
+  repository: turnike
+  tag: ""
+  pullPolicy: IfNotPresent
+
+# All state is in PostgreSQL, so any number of gateways can run next to each other.
+replicas: 2
+
+# The address in the browser of the approvers, without a slash at the end.
+publicUrl: ""
+
+oidc:
+  # As the browser sees it. The tokens must carry exactly this issuer.
+  issuer: ""
+  # Only if the gateway reaches the sign in service under another address.
+  internalUrl: ""
+  clientId: turnike
+  role: turnike-approver
+
+# A Secret that you create yourself. Every key becomes an environment variable. Needed are DATABASE_URL,
+# TURNIKE_LOG_KEY, OIDC_CLIENT_SECRET and every token that the configuration mentions, like SUPPORT_BOT_TOKEN.
+existingSecret: ""
+
+# The content of turnike.yaml: agents, servers and rules. Use --set-file config=turnike.yaml
+config: ""
+
+# More environment variables, for example addresses of MCP servers that the configuration mentions.
+env: {}
+
+# Where traces go, for example http://jaeger:4318. Empty means no traces.
+otlpEndpoint: ""
+
+service:
+  type: ClusterIP
+  port: 80
+  nodePort: null
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+
+resources:
+  requests: { cpu: 100m, memory: 160Mi }
+  limits: { memory: 384Mi }

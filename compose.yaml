@@ -1,0 +1,110 @@
+# The whole demo on this computer: docker compose up --wait
+# Every port is open to this computer only. Every password and token here is for the demo and worth nothing.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: turnike
+      POSTGRES_PASSWORD: turnike
+      POSTGRES_DB: turnike
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "turnike", "-d", "turnike"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+
+  # Sign in for approvers. Users of the demo: ayse / demo-ayse may answer, can / demo-can may not.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: demo-admin
+      # The browser and the gateway reach Keycloak under two addresses, tokens carry only the first one.
+      KC_HOSTNAME: http://localhost:4201
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    ports: ["127.0.0.1:4201:8080"]
+    healthcheck:
+      # The image has no curl. Bash can open the connection itself.
+      test:
+        [
+          "CMD",
+          "bash",
+          "-c",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 60
+    mem_limit: 900m
+
+  # A real MCP server behind the gateway. It has no port to the outside: the only way in is through Turnike.
+  shop:
+    image: turnike
+    build: .
+    command: ["node", "demo/shop.ts"]
+    healthcheck: &healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  turnike:
+    image: turnike
+    build: .
+    environment:
+      DATABASE_URL: postgres://turnike:turnike@db:5432/turnike
+      TURNIKE_LOG_KEY: demo-key-that-is-long-enough-but-not-a-secret
+      PUBLIC_URL: http://localhost:4200
+      OIDC_ISSUER: http://localhost:4201/realms/turnike
+      OIDC_INTERNAL_URL: http://keycloak:8080/realms/turnike
+      OIDC_CLIENT_ID: turnike
+      OIDC_CLIENT_SECRET: demo-client-secret
+      SUPPORT_BOT_TOKEN: demo-token-of-support-bot
+      REPORT_BOT_TOKEN: demo-token-of-report-bot
+      SHOP_URL: http://shop:8080/mcp
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+    ports: ["127.0.0.1:4200:4200"]
+    # Change the rules in this file, then: docker compose restart turnike
+    volumes: ["./config:/app/config:ro"]
+    depends_on:
+      db: { condition: service_healthy }
+      shop: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4200/readyz"]
+    mem_limit: 512m
+
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    volumes: ["./deploy/compose/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:4203:9090"]
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/turnike.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./deploy/compose/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/compose/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:4202:3000"]
+    mem_limit: 512m
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:4204:16686"]
+    mem_limit: 256m
+
+volumes:
+  db:
