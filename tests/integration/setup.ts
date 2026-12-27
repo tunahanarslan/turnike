@@ -58,11 +58,11 @@ export async function startGateway(
   const gateway = new Gateway({ config, db, logKey: KEY, upstreams });
   const clients: Client[] = [];
 
-  const connect = async (token = TOKEN) => {
+  const connect = async (token = TOKEN, task?: string) => {
     const client = new Client({ name: "test-agent", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
     await client.connect(
       new StreamableHTTPClientTransport(new URL("http://turnike.test/mcp"), {
-        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+        requestInit: { headers: { Authorization: `Bearer ${token}`, ...(task && { "Turnike-Task": task }) } },
         fetch: (url, init) => gateway.fetch(new Request(url, init)),
       }),
     );

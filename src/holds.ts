@@ -61,7 +61,7 @@ const fromRow = (row: Row): Hold => ({
 
 const about = (hold: Hold) => ({ call: hold.id, agent: hold.agent, tool: hold.tool, argsHash: hold.argsHash });
 
-type NewHold = Pick<Hold, "agent" | "tool" | "args" | "argsHash" | "rules">;
+type NewHold = Pick<Hold, "agent" | "tool" | "args" | "argsHash" | "rules"> & { task?: string };
 type Digest = { at: string; timeZone: string; maxWaitingPerAgent: number };
 type Limits = { expireMinutes: number; maxWaitingPerAgent: number };
 
@@ -130,6 +130,7 @@ export async function openHold(
     await append(tx, key, {
       event: "held",
       ...about(hold),
+      ...(call.task && { task: call.task }),
       args: hold.args,
       rules: hold.rules,
       ...(digestAt && { detail: `for the summary at ${digestAt.toISOString()}` }),
@@ -203,8 +204,14 @@ export async function answerHold(
 /**
  * Uses up an approval, right before the call is forwarded. True for exactly one caller, on whichever gateway.
  * If this process dies after this point, the call is not tried again: doing it twice would be worse than not at all.
+ * `pay` counts the call in the same transaction. When it throws, the approval stays unused.
  */
-export async function useApproval(db: Db, key: string, id: string): Promise<boolean> {
+export async function useApproval(
+  db: Db,
+  key: string,
+  id: string,
+  { task, pay }: { task?: string | undefined; pay?: (tx: Tx) => Promise<void> } = {},
+): Promise<boolean> {
   return transaction(db, async (tx) => {
     const { rows } = await tx.query<Row>(
       `UPDATE holds SET status = 'used', told_agent = true
@@ -213,7 +220,8 @@ export async function useApproval(db: Db, key: string, id: string): Promise<bool
     );
     if (!rows[0]) return false;
     const hold = fromRow(rows[0]);
-    await append(tx, key, { event: "released", ...about(hold), by: hold.decidedBy ?? "" });
+    await pay?.(tx);
+    await append(tx, key, { event: "released", ...about(hold), ...(task && { task }), by: hold.decidedBy ?? "" });
     return true;
   });
 }

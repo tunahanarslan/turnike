@@ -13,6 +13,7 @@ const [
   env,
   { Gateway },
   holds,
+  { forgetOldTasks },
   log,
   { notify },
   telemetry,
@@ -25,6 +26,7 @@ const [
   import("./env.ts"),
   import("./gateway.ts"),
   import("./holds.ts"),
+  import("./limits.ts"),
   import("./log.ts"),
   import("./notify.ts"),
   import("./telemetry.ts"),
@@ -66,6 +68,11 @@ const printHead = setInterval(
   60_000,
 );
 
+const forget = setInterval(
+  quietly("forget old tasks", () => forgetOldTasks(db)),
+  60 * 60_000,
+);
+
 const port = Number(process.env.PORT ?? 4200);
 const server = serve({ fetch: app.fetch, port, hostname: process.env.HOST ?? "0.0.0.0" }, () =>
   console.log(JSON.stringify({ message: "listening", port, rules: config.rules.length })),
@@ -74,6 +81,7 @@ const server = serve({ fetch: app.fetch, port, hostname: process.env.HOST ?? "0.
 async function stop(): Promise<void> {
   clearInterval(expire);
   clearInterval(tell);
+  clearInterval(forget);
   clearInterval(printHead);
   // Open calls end now. Their holds stay in the database, and the agents ask again on another gateway.
   await gateway.close();

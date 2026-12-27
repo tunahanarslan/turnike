@@ -50,7 +50,7 @@ export type Decision = {
 };
 
 /** "shop__get_*" matches every tool of shop that starts with get_. The star is the only special character. */
-function glob(pattern: string): (text: string) => boolean {
+export function glob(pattern: string): (text: string) => boolean {
   const source = pattern
     .split("*")
     .map((part) => part.replace(/[\\^$.|?+()[\]{}]/g, "\\$&"))

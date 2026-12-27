@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { z } from "zod";
-import { compileRule, type Rule, ruleSchema } from "./rules.ts";
+import { compileRule, glob, type Rule, ruleSchema } from "./rules.ts";
 
 const name = z.string().regex(/^[a-z0-9-]+$/, "use small letters, digits and hyphens");
 
@@ -26,6 +26,11 @@ const serverSchema = z.union([
     ...serverOptions,
   }),
 ]);
+
+const limitSchema = z
+  .strictObject({ calls: z.number().int().positive(), cost: z.number().positive() })
+  .partial()
+  .refine((limit) => limit.calls !== undefined || limit.cost !== undefined, "say how many calls or how much cost");
 
 const isTimeZone = (name: string) => {
   try {
@@ -60,11 +65,22 @@ const fileSchema = z.strictObject({
     .prefault({}),
   /** Where to say that a call waits. The body is {"text": "..."}. */
   notify: z.strictObject({ url: z.url(), language: z.enum(["en", "tr"]).default("en") }).optional(),
+  /** What one task, and one agent on one day (UTC), may use. A call that would go over it is not made. */
+  limits: z
+    .strictObject({
+      task: limitSchema.optional(),
+      day: limitSchema.optional(),
+      /** Your own estimate, in any unit you like. When several prices match a tool, the highest counts. */
+      costs: z
+        .array(z.strictObject({ tools: z.array(z.string()).nonempty(), perCall: z.number().nonnegative() }))
+        .default([]),
+    })
+    .prefault({}),
   rules: z.array(ruleSchema),
 });
 
 export type ServerConfig = z.infer<typeof serverSchema>;
-export type Config = Omit<z.infer<typeof fileSchema>, "rules"> & { rules: Rule[] };
+export type Config = Omit<z.infer<typeof fileSchema>, "rules"> & { rules: Rule[]; priceOf: (tool: string) => number };
 
 /** Replaces ${NAME} with the environment variable, so that tokens do not have to be in the file. */
 function fillIn(value: unknown, env: NodeJS.ProcessEnv): unknown {
@@ -100,7 +116,14 @@ export function parseConfig(text: string, env: NodeJS.ProcessEnv = process.env):
   if (collected && !result.data.holds.digest) {
     throw new Error(`rule ${collected.name} has digest: true, but holds.digest does not say when the summary comes`);
   }
-  return { ...result.data, rules: result.data.rules.map(compileRule) };
+  const { task, day, costs } = result.data.limits;
+  if ((task?.cost ?? day?.cost) !== undefined && costs.length === 0) {
+    throw new Error("limits has a cost, but limits.costs does not say what a call costs");
+  }
+  const prices = costs.map(({ tools, perCall }) => ({ patterns: tools.map(glob), perCall }));
+  const priceOf = (tool: string) =>
+    Math.max(0, ...prices.flatMap(({ patterns, perCall }) => (patterns.some((is) => is(tool)) ? [perCall] : [])));
+  return { ...result.data, priceOf, rules: result.data.rules.map(compileRule) };
 }
 
 export function readConfig(path: string): Config {

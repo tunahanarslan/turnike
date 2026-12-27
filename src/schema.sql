@@ -59,6 +59,16 @@ CREATE TABLE IF NOT EXISTS daily_use (
   PRIMARY KEY (day, agent, rule)
 );
 
+-- How much a task, or an agent on one day, has used.
+CREATE TABLE IF NOT EXISTS spending (
+  agent   text        NOT NULL,
+  scope   text        NOT NULL,
+  calls   int         NOT NULL,
+  cost    numeric     NOT NULL,
+  last_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (agent, scope)
+);
+
 -- Signed in approvers, and sign ins that have started. The id itself is only in the cookie.
 CREATE TABLE IF NOT EXISTS sessions (
   id_hash    text        PRIMARY KEY,

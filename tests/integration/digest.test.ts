@@ -27,6 +27,7 @@ afterEach(async () => {
 const rule = (input: object) => compileRule(ruleSchema.parse(input));
 const configure = (config: Config) => {
   config.holds.digest = { at: "17:00", timeZone: "Europe/Istanbul", maxWaitingPerAgent: 60 };
+  config.holds.waitSeconds = 50;
   config.rules = [
     rule({ name: "notes", action: "hold", tools: ["shop__add_note"], digest: true, reason: "Notes can wait." }),
     rule({ name: "secret-notes", action: "hold", tools: ["shop__add_note"], when: { note: { matches: "secret" } } }),
@@ -61,8 +62,8 @@ test("50 calls of low risk make one summary, and the call of high risk is asked 
   const client = await connect();
   const started = performance.now();
   await Promise.all(Array.from({ length: 50 }, (_, i) => call(client, "shop__add_note", note(i))));
-  // Nobody will look before the summary, so the agent is not kept on the line. waitSeconds is 5 here.
-  expect(performance.now() - started).toBeLessThan(5_000);
+  // Nobody will look before the summary, so the agent is not kept on the line for the 50 seconds of these tests.
+  expect(performance.now() - started).toBeLessThan(40_000);
   expect(await round()).toBe(0);
 
   const waiting = call(client, "shop__refund_order", refund);

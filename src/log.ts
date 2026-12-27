@@ -18,6 +18,8 @@ export type NewEntry = {
   call: string;
   agent: string;
   tool: string;
+  /** What the agent program calls its task, if it says so. */
+  task?: string;
   args?: Json;
   argsHash?: string;
   rules?: string[];

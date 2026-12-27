@@ -39,6 +39,17 @@ test("the address for messages can come from the environment, because it is a se
   expect(config.notify).toEqual({ url: "https://chat.example/x", language: "en" });
 });
 
+test("the highest matching price counts, and a cost limit without prices is an error", () => {
+  const limits = (rest: string) => parseConfig(minimal(`limits: ${rest}`), env);
+  const { priceOf } = limits(
+    '{ task: { cost: 1 }, costs: [{ tools: ["shop__*"], perCall: 0.1 }, { tools: [shop__export], perCall: 2 }] }',
+  );
+  expect([priceOf("shop__find"), priceOf("shop__export"), priceOf("office__read")]).toEqual([0.1, 2, 0]);
+  expect(() => limits("{ day: { cost: 1 } }")).toThrow("does not say what a call costs");
+  expect(() => limits("{ task: {} }")).toThrow("say how many calls or how much cost");
+  expect(() => limits("{ task: { calls: 0 } }")).toThrow("calls");
+});
+
 test("two rules with one name are an error, because the log only shows the name", () => {
   const twice = minimal().replace(
     "rules: []",

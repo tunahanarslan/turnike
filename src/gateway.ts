@@ -6,14 +6,19 @@ import { type Db, transaction } from "./db.ts";
 import { Definitions } from "./definitions.ts";
 import { type Hold, markTold, openHold, useApproval, waitForAnswer } from "./holds.ts";
 import { type Args, canonical, fingerprint } from "./json.ts";
-import { countUse } from "./limits.ts";
+import { checkSpending, countUse, LimitReached, type Spending, spend } from "./limits.ts";
 import { append, type NewEntry } from "./log.ts";
 import { mask, maskText } from "./mask.ts";
 import { alwaysBlocked, canWait, decide, type Rule } from "./rules.ts";
 import { callsTotal, forwardSeconds, foundTotal, inSpan, ownSeconds } from "./telemetry.ts";
 import type { Target, Upstreams } from "./upstreams.ts";
 
+type From = { agent: string; task: string | undefined };
 export type Deps = { config: Config; db: Db; logKey: string; upstreams: Upstreams };
+
+/** The agent program sends it with every request. The model does not see it and cannot change it. */
+const TASK_HEADER = "turnike-task";
+const TASK = /^[\w.:-]{1,100}$/;
 
 const names = (rules: Rule[]) => rules.map((rule) => rule.name);
 
@@ -63,10 +68,14 @@ export class Gateway {
     this.#definitions = new Definitions(deps.db, deps.logKey);
     // Looked up by hash, so the time it takes says nothing about how much of a guess was right.
     this.#agents = new Map(Object.entries(deps.config.agents).map(([name, { token }]) => [sha256(token), name]));
-    this.#handler = createMcpHandler((context) => this.#server(context.authInfo?.clientId ?? ""), {
-      maxRequestBodySize: 1024 * 1024,
-      onerror: (error) => console.error(JSON.stringify({ level: "warn", message: error.message })),
-    });
+    this.#handler = createMcpHandler(
+      (context) =>
+        this.#server(context.authInfo?.clientId ?? "", context.requestInfo?.headers.get(TASK_HEADER) ?? undefined),
+      {
+        maxRequestBodySize: 1024 * 1024,
+        onerror: (error) => console.error(JSON.stringify({ level: "warn", message: error.message })),
+      },
+    );
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -78,6 +87,10 @@ export class Gateway {
         { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
       );
     }
+    const task = request.headers.get(TASK_HEADER);
+    if (task !== null && !TASK.test(task)) {
+      return Response.json({ error: "Turnike-Task has up to 100 letters, digits and _ . : -" }, { status: 400 });
+    }
     return this.#handler.fetch(request, { authInfo: { token, clientId: agent, scopes: [] } });
   }
 
@@ -86,7 +99,7 @@ export class Gateway {
   }
 
   /** A new small MCP server for every request. All memory between requests is in PostgreSQL. */
-  #server(agent: string): Server {
+  #server(agent: string, task: string | undefined): Server {
     const { config, upstreams } = this.#deps;
     const server = new Server(
       { name: "turnike", version: "0.1.0" },
@@ -105,7 +118,7 @@ export class Gateway {
     });
     server.setRequestHandler("tools/call", async (request, context) => {
       const { name, arguments: args = {} } = request.params;
-      return this.call(agent, name, args as Args, context.mcpReq.signal);
+      return this.call({ agent, task }, name, args as Args, context.mcpReq.signal);
     });
     return server;
   }
@@ -117,9 +130,10 @@ export class Gateway {
   }
 
   /** The way of one tool call. If anything goes wrong before it is in the log, the call is not forwarded. */
-  async call(agent: string, tool: string, args: Args, signal: AbortSignal): Promise<CallToolResult> {
+  async call(from: From, tool: string, args: Args, signal: AbortSignal): Promise<CallToolResult> {
+    const { agent } = from;
     try {
-      return await this.#decided(agent, tool, args, signal);
+      return await this.#decided(from, tool, args, signal);
     } catch (error) {
       console.error(
         JSON.stringify({ level: "error", message: `call of ${tool} stopped: ${(error as Error).message}` }),
@@ -129,7 +143,7 @@ export class Gateway {
     }
   }
 
-  async #decided(agent: string, tool: string, args: Args, signal: AbortSignal): Promise<CallToolResult> {
+  async #decided({ agent, task }: From, tool: string, args: Args, signal: AbortSignal): Promise<CallToolResult> {
     const { config, db, logKey, upstreams } = this.#deps;
     const started = performance.now();
     const count = (result: string) => callsTotal.add(1, { agent, tool, result });
@@ -141,7 +155,7 @@ export class Gateway {
     const decision = decide(config.rules, { agent, tool, args });
     const { action, rules } = decision;
     const argsHash = fingerprint(logKey, "args", `${tool}\n${canonical(args)}`);
-    const call = { agent, tool, args: mask(args), argsHash };
+    const call = { agent, tool, ...(task && { task }), args: mask(args), argsHash };
     const block = async (why: Partial<NewEntry>) => {
       await transaction(db, (tx) => append(tx, logKey, { ...call, event: "blocked", call: randomUUID(), ...why }));
       count("blocked");
@@ -159,10 +173,22 @@ export class Gateway {
       return refusal(`Blocked by the rule ${names(rules).join(", ")}.${why ? ` ${why}` : ""}`);
     }
 
+    const spending: Spending = { agent, task, price: config.priceOf(tool), limits: config.limits };
+    const stop = async (error: unknown) => {
+      if (!(error instanceof LimitReached)) throw error;
+      await block({ detail: error.message });
+      return refusal(`Stopped: ${error.message}. The call was not made. Do not try again, tell your user.`);
+    };
+
     let why = names(rules);
     if (action === "allow") {
       const id = randomUUID();
-      const full = await inSpan("turnike allow", () => this.#allow(id, call, rules));
+      let full: string | null;
+      try {
+        full = await inSpan("turnike allow", () => this.#allow(id, call, rules, spending));
+      } catch (error) {
+        return stop(error);
+      }
       if (full === null) {
         count("allowed");
         const { result, ms } = await this.#forward(id, call, target, args);
@@ -172,6 +198,11 @@ export class Gateway {
       why = [`${full} (daily limit reached)`];
     }
 
+    try {
+      await checkSpending(db, spending);
+    } catch (error) {
+      return stop(error);
+    }
     const digest = canWait(decision) ? config.holds.digest : undefined;
     const hold = await openHold(db, logKey, { ...call, rules: why }, config.holds, digest);
     if (hold === "too many") {
@@ -190,9 +221,17 @@ export class Gateway {
 
     // An agent that has gone would not hear the result, so nothing is done and the answer stays for its next try.
     if (signal.aborted) return refusal("The connection was closed.");
-    if (answered.status === "approved" && (await useApproval(db, logKey, answered.id))) {
-      count("approved");
-      return (await this.#forward(answered.id, call, target, args)).result;
+    if (answered.status === "approved") {
+      let mine: boolean;
+      try {
+        mine = await useApproval(db, logKey, answered.id, { task, pay: (tx) => spend(tx, spending) });
+      } catch (error) {
+        return stop(error);
+      }
+      if (mine) {
+        count("approved");
+        return (await this.#forward(answered.id, call, target, args)).result;
+      }
     }
     if (answered.status === "rejected" || answered.status === "expired") await markTold(db, answered.id);
     count(answered.status);
@@ -232,8 +271,16 @@ export class Gateway {
     return { result, ms };
   }
 
-  /** Counts the daily limits and writes the log entry together. Returns the rule whose limit is reached, or null. */
-  async #allow(id: string, call: Omit<NewEntry, "event" | "call">, rules: Rule[]): Promise<string | null> {
+  /**
+   * Counts the daily limits of the rules and what the task has used, and writes the log entry, all of it or nothing.
+   * Returns the rule whose limit is reached, or null. Throws LimitReached when the task may not do more.
+   */
+  async #allow(
+    id: string,
+    call: Omit<NewEntry, "event" | "call">,
+    rules: Rule[],
+    spending: Spending,
+  ): Promise<string | null> {
     const { db, logKey } = this.#deps;
     const full = Symbol();
     let reached = "";
@@ -245,6 +292,7 @@ export class Gateway {
             throw full; // rolls back what the other rules counted
           }
         }
+        await spend(tx, spending);
         await append(tx, logKey, { ...call, event: "allowed", call: id, rules: names(rules) });
       });
       return null;
