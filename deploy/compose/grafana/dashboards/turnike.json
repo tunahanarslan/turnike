@@ -60,7 +60,7 @@
     },
     {
       "id": 2,
-      "title": "Median time until a person answers",
+      "title": "Time until a person answers",
       "type": "stat",
       "datasource": {
         "type": "prometheus",
@@ -125,7 +125,7 @@
     },
     {
       "id": 4,
-      "title": "Calls the gateway could not record, so not made",
+      "title": "Errors: call not made",
       "type": "stat",
       "datasource": {
         "type": "prometheus",

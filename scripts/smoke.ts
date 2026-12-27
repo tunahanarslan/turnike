@@ -89,6 +89,7 @@ export async function answer(browser: Browser, hold: Held, how: "approve" | "rej
 }
 
 if (import.meta.main ?? process.argv[1]?.endsWith("smoke.ts")) {
+  const started = Date.now();
   const step = (text: string) => console.log(`ok  ${text}`);
   const firstText = (result: Awaited<ReturnType<Client["callTool"]>>) =>
     result.content[0]?.type === "text" ? result.content[0].text : "";
@@ -148,8 +149,13 @@ if (import.meta.main ?? process.argv[1]?.endsWith("smoke.ts")) {
   }
   if (JAEGER) {
     await until("the trace in Jaeger", 20, async () => {
-      const answer = await (await fetch(`${JAEGER}/api/traces?service=turnike&limit=100`)).text();
-      assert(!answer.includes("hunter22"));
+      const query = new URLSearchParams({
+        "query.service_name": "turnike",
+        "query.start_time_min": new Date(started).toISOString(),
+        "query.start_time_max": new Date().toISOString(),
+      });
+      const answer = await (await fetch(`${JAEGER}/api/v3/traces?${query}`)).text();
+      assert(!answer.includes("hunter22") && !answer.includes("someone@example.net"), "arguments in a trace");
       return answer.includes("turnike wait for a person");
     });
     step("Jaeger has the trace");
