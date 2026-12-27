@@ -1,0 +1,134 @@
+# The rules of the demo. The strictest matching rule wins (block, then hold, then allow),
+# so the order does not matter. A call that no rule allows waits for a person.
+
+agents:
+  support-bot: { token: "${SUPPORT_BOT_TOKEN}" }
+  report-bot: { token: "${REPORT_BOT_TOKEN}" }
+
+servers:
+  # A server that is already running.
+  shop: { url: "${SHOP_URL}" }
+  # A server that Turnike starts itself and talks to over stdin and stdout.
+  office: { command: node, args: [demo/office.ts] }
+
+holds:
+  waitSeconds: 20
+  expireMinutes: 30
+  approvalMinutes: 10
+  maxWaitingPerAgent: 20
+
+rules:
+  - name: read-orders
+    action: allow
+    agents: [support-bot]
+    tools: [shop__find_orders, shop__get_order]
+
+  - name: notes-and-tickets
+    action: allow
+    agents: [support-bot]
+    tools: [shop__add_note, office__create_ticket]
+
+  - name: small-refund-lira
+    action: allow
+    agents: [support-bot]
+    tools: [shop__refund_order]
+    when:
+      amount: { max: 250 }
+      currency: { is: TRY }
+    perDay: 20
+
+  - name: small-refund-euro
+    action: allow
+    agents: [support-bot]
+    tools: [shop__refund_order]
+    when:
+      amount: { max: 10 }
+      currency: { is: EUR }
+    perDay: 20
+
+  - name: answer-one-customer
+    action: allow
+    agents: [support-bot]
+    tools: [shop__send_email]
+    onlyArgs: [to, subject, body]
+    when:
+      to: { matches: '^[^\s@,;]+@[^\s@,;]+$' }
+      # Two addresses in one text look more like a list than like an answer.
+      body: { notMatches: '@[\s\S]*@', maxLength: 1500 }
+    perDay: 100
+
+  - name: read-handbook-and-reports
+    action: allow
+    tools: [office__read_file]
+    when:
+      path: { matches: '^(handbook|reports)/[\w-]+\.md$' }
+
+  - name: list-handbook-and-reports
+    action: allow
+    tools: [office__list_files]
+    when:
+      folder: { in: [handbook/, reports/] }
+
+  - name: read-products
+    action: allow
+    tools: [office__run_query]
+    when:
+      # One SELECT on the products table. A second statement would need a semicolon in the middle.
+      sql: { matches: '^\s*select\s[^;]*\sfrom\s+products\b[^;]*$', notMatches: '\bcustomers\b' }
+
+  - name: write-reports
+    action: allow
+    agents: [report-bot]
+    tools: [office__write_file]
+    when:
+      path: { matches: '^reports/[\w-]+\.md$' }
+
+  - name: read-our-pages
+    action: allow
+    agents: [report-bot]
+    tools: [office__fetch_page]
+    when:
+      url: { matches: '^https://www\.example\.com/' }
+
+  - name: customer-data-stays-here
+    action: block
+    tools: [shop__export_customers]
+    when:
+      sendTo: { present: true }
+    reason:
+      en: Customer data never leaves the shop.
+      tr: Müşteri verisi dükkândan çıkmaz.
+
+  - name: no-internal-pages
+    action: block
+    tools: [office__fetch_page]
+    when:
+      url: { matches: '^\w+://(localhost|127\.|10\.|169\.254\.|192\.168\.|\[)' }
+    reason:
+      en: Agents have no business with addresses inside our network.
+      tr: Ajanların iç ağdaki adreslerle işi yok.
+
+  - name: reports-do-not-touch-the-shop
+    action: block
+    agents: [report-bot]
+    tools: ["shop__*"]
+    reason:
+      en: The report agent only reads and writes reports.
+      tr: Rapor ajanı yalnız rapor okur ve yazar.
+
+  # These would wait for a person without a rule too. The rules are here for the text on the approval page.
+  - name: address-changes
+    action: hold
+    tools: [shop__change_address]
+    reason:
+      en: A changed address is the usual way to steal a parcel. Check that the customer really asked.
+      tr: Paket çalmanın en bilinen yolu adresi değiştirmek. Bunu gerçekten müşteri mi istedi, kontrol et.
+
+  - name: large-refunds
+    action: hold
+    tools: [shop__refund_order]
+    when:
+      amount: { min: 250.01 }
+    reason:
+      en: Refunds above 250 TRY need a team lead.
+      tr: 250 TL üstü iade için takım lideri onayı gerekir.
