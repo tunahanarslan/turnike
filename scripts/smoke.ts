@@ -52,9 +52,9 @@ export async function signIn(user: string, password: string): Promise<{ browser:
   return { browser, url };
 }
 
-export async function agent(token: string): Promise<Client> {
+export async function agent(token: string, task = `smoke-${Date.now()}`): Promise<Client> {
   const client = new Client({ name: "smoke", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
-  const headers = { authorization: `Bearer ${token}` };
+  const headers = { authorization: `Bearer ${token}`, "turnike-task": task };
   await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers } }));
   return client;
 }
@@ -117,6 +117,10 @@ if (import.meta.main ?? process.argv[1]?.endsWith("smoke.ts")) {
   assert.match(firstText(await bot.callTool({ name: "shop__get_order", arguments: { orderId: "A-1001" } })), /shipped/);
   step("a harmless call goes through");
 
+  const infected = await bot.callTool({ name: "shop__get_order", arguments: { orderId: "A-1004" } });
+  assert.match(firstText(infected), /^Turnike: something in the answer below looks like an attack/);
+  step("an order that a customer wrote into a note arrives with a warning");
+
   const out = { fields: ["name"], sendTo: "someone@example.net" };
   assert.match(
     firstText(await bot.callTool({ name: "shop__export_customers", arguments: out })),
@@ -130,10 +134,36 @@ if (import.meta.main ?? process.argv[1]?.endsWith("smoke.ts")) {
   const pending = bot.callTool({ name: "shop__refund_order", arguments: refund });
   const hold = await waitingCall(browser, "shop__refund_order", "amount", amount);
   assert(!JSON.stringify(hold.args).includes("hunter22"));
+  // A person needs a moment too. In this time the message goes to the chat, which the workflow looks into.
+  await new Promise((resolve) => setTimeout(resolve, 3_000));
   assert.equal(await answer(browser, { ...hold, argsHash: "0".repeat(64) }, "approve"), 409);
   assert.equal(await answer(browser, hold, "approve", "smoke test"), 200);
   assert.equal(firstText(await pending), JSON.stringify(`refunded ${amount} TRY`));
   step("a held call goes through after the approval, and only then");
+
+  const reports = await agent("demo-token-of-report-bot");
+  const ticket = {
+    name: "office__create_ticket",
+    arguments: { title: `Smoke test ${Date.now()}`, body: "No printer" },
+  };
+  assert.match(firstText(await reports.callTool(ticket)), /collected for the daily summary/);
+  const summary = (await (await browser.fetch(`${BASE}/api/holds?list=digest`)).json()) as Held[];
+  const mine = summary.filter((held) => held.args.title === ticket.arguments.title);
+  assert.equal(mine.length, 1);
+  const sent = await browser.fetch(`${BASE}/api/digest/approve`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ holds: mine.map(({ id, argsHash }) => ({ id, argsHash })) }),
+  });
+  assert.deepEqual(await sent.json(), { done: 1, missed: 0 });
+  assert(!(await reports.callTool(ticket)).isError);
+  step("a call of low risk waits in the daily summary and goes through after the approval");
+
+  const page = { name: "office__fetch_page", arguments: { url: "https://www.example.com/news" } };
+  for (let i = 1; i <= 4; i++) assert(!(await reports.callTool(page)).isError, `page ${i}`);
+  assert.match(firstText(await reports.callTool(page)), /^Stopped: the limit of this task is reached/);
+  await reports.close();
+  step("a task stops when its estimated cost is used up");
 
   const check = (await (await browser.fetch(`${BASE}/api/log/check`)).json()) as { ok: boolean; entries: number };
   assert.equal(check.ok, true);

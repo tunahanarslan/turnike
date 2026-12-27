@@ -269,11 +269,10 @@ button:disabled {
   height: 1.15rem;
   margin: 0.15rem 0 0;
 }
+/* No box that scrolls here either: the buttons come after the last call, so nobody approves what they did not pass. */
 .kind ul {
-  max-height: 24rem;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 .kind li {
@@ -282,6 +281,15 @@ button:disabled {
 }
 .kind li .args {
   margin: 0;
+  border: 0;
+}
+.kind li .args > div {
+  border: 0;
+  padding: 0.1rem 0;
+}
+.kind + form {
+  border-top: 1px solid var(--line);
+  padding-top: 1rem;
 }
 .empty {
   padding: 3.5rem 0;

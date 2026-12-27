@@ -15,7 +15,7 @@ const COUNT = Number(process.env.COUNT ?? 1000);
 
 async function connect({ url, token }: { url: string; token: string }): Promise<Client> {
   const client = new Client({ name: "latency", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
-  const requestInit = { headers: { authorization: `Bearer ${token}` } };
+  const requestInit = { headers: { authorization: `Bearer ${token}`, "turnike-task": `latency-${Date.now()}` } };
   await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit }));
   return client;
 }

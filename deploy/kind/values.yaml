@@ -6,6 +6,7 @@ oidc:
 existingSecret: turnike
 env:
   SHOP_URL: http://shop:8080/mcp
+  CHAT_URL: http://shop:8080/chat
 service:
   type: NodePort
   nodePort: 30200

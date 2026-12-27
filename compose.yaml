@@ -68,6 +68,8 @@ services:
       SUPPORT_BOT_TOKEN: demo-token-of-support-bot
       REPORT_BOT_TOKEN: demo-token-of-report-bot
       SHOP_URL: http://shop:8080/mcp
+      # Stands in for a real chat: docker compose exec shop wget -qO- http://127.0.0.1:8080/chat
+      CHAT_URL: http://shop:8080/chat
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
     ports: ["127.0.0.1:4200:4200"]
     # Change the rules in this file, then: docker compose restart turnike

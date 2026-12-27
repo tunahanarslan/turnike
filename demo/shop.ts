@@ -104,8 +104,15 @@ export const createShop = (done: Done[]) => {
 if (import.meta.main ?? process.argv[1]?.endsWith("shop.ts")) {
   const done: Done[] = [];
   const shop = createShop(done);
+  // Stands in for the chat of a team: keeps the messages that Turnike sends.
+  const chat: string[] = [];
   const app = new Hono()
     .all("/mcp", (c) => shop.fetch(c.req.raw))
+    .post("/chat", async (c) => {
+      chat.push(((await c.req.json()) as { text: string }).text);
+      return c.text("ok");
+    })
+    .get("/chat", (c) => c.text(chat.join("\n\n")))
     .get("/done", (c) => c.json(done))
     .get("/healthz", (c) => c.text("ok"));
   const server = serve({ fetch: app.fetch, port: Number(process.env.PORT ?? 8080), hostname: "0.0.0.0" });

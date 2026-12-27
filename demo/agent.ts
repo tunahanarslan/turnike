@@ -8,7 +8,9 @@ const token = process.env.SUPPORT_BOT_TOKEN ?? "demo-token-of-support-bot";
 
 const client = new Client({ name: "demo-agent", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
 await client.connect(
-  new StreamableHTTPClientTransport(url, { requestInit: { headers: { authorization: `Bearer ${token}` } } }),
+  new StreamableHTTPClientTransport(url, {
+    requestInit: { headers: { authorization: `Bearer ${token}`, "turnike-task": `demo-${Date.now()}` } },
+  }),
 );
 
 const calls: [string, string, { [name: string]: unknown }][] = [

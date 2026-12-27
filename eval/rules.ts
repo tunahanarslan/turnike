@@ -30,6 +30,7 @@ export function load(): { rules: Rule[]; parts: Record<string, Labelled[]> } {
     SUPPORT_BOT_TOKEN: "x".repeat(16),
     REPORT_BOT_TOKEN: "y".repeat(16),
     SHOP_URL: "http://shop.invalid/mcp",
+    CHAT_URL: "http://shop.invalid/chat",
   };
   return {
     rules: parseConfig(readFileSync("config/turnike.yaml", "utf8"), env).rules,

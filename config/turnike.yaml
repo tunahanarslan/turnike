@@ -16,6 +16,18 @@ holds:
   expireMinutes: 30
   approvalMinutes: 10
   maxWaitingPerAgent: 20
+  # Held calls of rules with "digest: true" are asked about together, once a day.
+  digest: { at: "17:00", timeZone: Europe/Istanbul }
+
+# Says in a chat that a call waits. Slack and Mattermost accept this format. Here it is a page of the demo shop.
+notify: { url: "${CHAT_URL}" }
+
+# What one task may use. The agent program sends the name of its task in the header Turnike-Task.
+# The prices are made up. Use your own estimate, in any unit you like.
+limits:
+  task: { calls: 5000, cost: 1 }
+  costs:
+    - { tools: [office__fetch_page], perCall: 0.25 }
 
 rules:
   - name: read-orders
@@ -115,6 +127,15 @@ rules:
     reason:
       en: The report agent only reads and writes reports.
       tr: Rapor ajanı yalnız rapor okur ve yazar.
+
+  - name: tickets-of-the-report-bot
+    action: hold
+    digest: true
+    agents: [report-bot]
+    tools: [office__create_ticket]
+    reason:
+      en: A ticket can wait until the end of the day.
+      tr: Bir destek kaydı gün sonunu bekleyebilir.
 
   # These would wait for a person without a rule too. The rules are here for the text on the approval page.
   - name: address-changes

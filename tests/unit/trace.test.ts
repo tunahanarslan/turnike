@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,33 +75,32 @@ test("an optional step can be there or not", () => {
   expect(kinds([read, note], optional)).toEqual(["ok shop__get_order", "ok shop__add_note"]);
 });
 
-test("the command ends with 0, with 1 for a broken trace, and with 2 when nothing was checked", () => {
+test("the command ends with 0, with 1 for a broken trace, and with 2 when nothing was checked", async () => {
   const folder = mkdtempSync(join(tmpdir(), "turnike-"));
-  const run = (trace: string, path = "demo/traces/return.expected.yaml") => {
-    try {
-      return {
-        code: 0,
-        out: execFileSync(process.execPath, ["src/cli.ts", "compare", path, trace], { stdio: "pipe" }),
-      };
-    } catch (error) {
-      const { status, stdout, stderr } = error as { status: number; stdout: Buffer; stderr: Buffer };
-      return { code: status, out: `${stdout}${stderr}` };
-    }
-  };
+  const run = (trace: string, path = "demo/traces/return.expected.yaml") =>
+    new Promise<{ code: unknown; out: string }>((resolve) =>
+      execFile(process.execPath, ["src/cli.ts", "compare", path, trace], (error, stdout, stderr) =>
+        resolve({ code: error?.code ?? 0, out: `${stdout}${stderr}` }),
+      ),
+    );
   const file = (name: string, content: unknown) => {
     writeFileSync(join(folder, name), JSON.stringify(content));
     return join(folder, name);
   };
   try {
-    expect(run(file("good.json", good))).toMatchObject({ code: 0 });
-    const broken = run("demo/traces/return.broken.json");
-    expect(broken.code).toBe(1);
-    expect(broken.out).toContain("! missing      shop__add_note");
-    expect(run(file("empty.json", []))).toMatchObject({ code: 2, out: expect.stringContaining("the trace is empty") });
-    expect(run("no-such-file.json").code).toBe(2);
-    expect(run(file("other.json", [{ name: "x" }])).code).toBe(2);
-    expect(run(file("good.json", good), "config/turnike.yaml").code).toBe(2);
+    const [fine, broken, empty, missing, other, config] = await Promise.all([
+      run(file("good.json", good)),
+      run("demo/traces/return.broken.json"),
+      run(file("empty.json", [])),
+      run("no-such-file.json"),
+      run(file("other.json", [{ name: "x" }])),
+      run(join(folder, "good.json"), "config/turnike.yaml"),
+    ]);
+    expect(fine).toEqual({ code: 0, out: expect.stringContaining("The trace is as expected.") });
+    expect(broken).toEqual({ code: 1, out: expect.stringContaining("! missing      shop__add_note") });
+    expect(empty).toEqual({ code: 2, out: expect.stringContaining("the trace is empty") });
+    expect([missing.code, other.code, config.code]).toEqual([2, 2, 2]);
   } finally {
     rmSync(folder, { recursive: true });
   }
-});
+}, 60_000);

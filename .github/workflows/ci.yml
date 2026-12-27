@@ -26,6 +26,7 @@ jobs:
       - run: npm run build
       # The mistakes on the test part of the labelled calls may not become more than the README says.
       - run: node eval/rules.ts test --max-allowed 7 --max-held 4
+      - run: node eval/outputs.ts test --max-missed 18 --max-false 3
 
   database:
     runs-on: ubuntu-24.04
@@ -50,6 +51,9 @@ jobs:
         env:
           PROMETHEUS_URL: http://localhost:4203
           JAEGER_URL: http://localhost:4204
+      # The held call of the check above was announced in the chat of the demo.
+      - run: |
+          docker compose exec -T shop wget -qO- http://127.0.0.1:8080/chat | grep "waits for you: refund_order on shop"
       - if: failure()
         run: docker compose ps && docker compose logs --tail 50
 

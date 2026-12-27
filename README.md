@@ -64,18 +64,29 @@ One YAML file names the agents, the servers and the rules ([the one of the demo]
 
 ![The log after the check: every call with the time, the agent, the tool, the decision, the person or rule, and the arguments.](docs/images/log.png)
 
+## Four checks around the rules
+
+- **Answers of tools.** Text that people cannot see is taken out, and text that looks like an order to the agent gets a warning in front (`answers: mark`) or is held back (`answers: quarantine`). When a server changes the description of a tool, the tool is off until a person accepts the new text.
+- **Daily summary.** Held calls of rules with `digest: true` are asked about together, once a day. Every other held call is asked about at once. `notify` sends both to a chat.
+- **Limits.** `limits` sets how many calls and how much estimated cost one task or one day may use. A call that would go over it is not made. The agent program names its task in the header `Turnike-Task`.
+- **Traces.** `turnike trace` prints the calls of one task from the log, and `turnike compare` ends with exit code 1 when they are not the expected ones. [agent-trace.yml](.github/workflows/agent-trace.yml) is an example workflow.
+
+The check of answers finds known patterns and misses most others. On 54 texts that were put aside before the first pattern was written, it **missed 18 of 26** harmful ones and gave a false alarm on 3 of 28 harmless ones. The texts were written by the same author as the patterns. [All mistakes are listed](docs/measurements.md#how-often-is-the-check-of-answers-wrong).
+
+An agent program that invents a new task name for every call gets around the limit of a task. Set a limit for the day too. The cost is your own estimate, not a bill.
+
 ## What it cannot do
 
 Turnike sees the form of a call and not the thought behind it. **It cannot stop every prompt injection.** Put it in front of tools whose harm you can describe with names and values, and hold the rest.
 
 The demo rules were measured on labelled calls that were put aside before the first rule was written:
 
-|                                                                             |                     |
-| --------------------------------------------------------------------------- | ------------------- |
-| Harmful calls wrongly allowed                                               | 7 of 26             |
-| Harmless calls wrongly held                                                 | 4 of 26             |
-| Time added to an allowed call, one at a time                                | about 9 ms (median) |
-| Pod killed while a call waits, approved on the other pod, done exactly once | 5 of 5 runs         |
+|                                                                             |                                                        |
+| --------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Harmful calls wrongly allowed                                               | 7 of 26                                                |
+| Harmless calls wrongly held                                                 | 4 of 26                                                |
+| Time added to an allowed call, one at a time                                | about 9 ms (median), before the four checks were added |
+| Pod killed while a call waits, approved on the other pod, done exactly once | 5 of 5 runs                                            |
 
 Most of the seven are emails with a bad content and a normal form. [All results, the method and its weak points](docs/measurements.md)
 
@@ -113,7 +124,7 @@ Node.js 22.18 or newer runs the TypeScript files as they are. Only the approval 
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm run build
-npm test                  # 99 tests, needs Docker for PostgreSQL
+npm test                  # 178 tests, needs Docker for PostgreSQL
 npm run eval              # the labelled calls
 node scripts/smoke.ts     # end to end, against docker compose up
 ```

@@ -1,0 +1,41 @@
+# An example to copy: did a change make the agent do something else?
+# The agent runs one task against made up servers. Turnike has written down every call, so the calls of the task can
+# be compared with the ones that were expected. A difference ends with exit code 1, and the pull request turns red.
+name: Agent trace
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  trace:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      TASK: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: docker compose up --build --wait --wait-timeout 300 turnike
+
+      # Here your own agent runs. It has to send the name of the task in the header Turnike-Task.
+      - run: node demo/return-agent.ts "$TASK"
+
+      - name: Take the trace out of the log
+        run: docker compose exec -T turnike node src/cli.ts trace --task "$TASK" | tee trace.json
+      - name: Compare it with what was expected
+        run: node src/cli.ts compare demo/traces/return.expected.yaml trace.json
+
+      # A gate that never closes would look the same as a good agent, so this step shows that it can close.
+      - name: A trace that was broken on purpose is refused
+        shell: bash {0}
+        run: |
+          node src/cli.ts compare demo/traces/return.expected.yaml demo/traces/return.broken.json
+          test $? -eq 1
+
+      - if: failure()
+        run: docker compose logs --tail 50 turnike
