@@ -1,0 +1,113 @@
+import { type CallToolResult, Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import type { ServerConfig } from "./config.ts";
+import type { Args } from "./json.ts";
+
+const LIST_FOR_MS = 30_000;
+
+/** One real MCP server behind the gateway. Connects on first use, and again after the connection was lost. */
+class Upstream {
+  readonly name: string;
+  readonly #config: ServerConfig;
+  #client: Promise<Client> | null = null;
+  #tools: { list: Tool[]; until: number } | null = null;
+
+  constructor(name: string, config: ServerConfig) {
+    this.name = name;
+    this.#config = config;
+  }
+
+  async #connect(): Promise<Client> {
+    const client = new Client(
+      { name: "turnike", version: "0.1.0" },
+      { versionNegotiation: { mode: "auto" }, openTelemetry: true },
+    );
+    client.onclose = () => {
+      this.#client = null;
+      this.#tools = null;
+    };
+    const config = this.#config;
+    await client.connect(
+      "url" in config
+        ? new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.headers } })
+        : // The child gets only the variables that are named in the file, not the database password of the gateway.
+          new StdioClientTransport({ command: config.command, args: config.args, env: config.env, stderr: "inherit" }),
+    );
+    return client;
+  }
+
+  #connected(): Promise<Client> {
+    this.#client ??= this.#connect().catch((error) => {
+      this.#client = null;
+      throw error;
+    });
+    return this.#client;
+  }
+
+  async tools(): Promise<Tool[]> {
+    if (this.#tools && this.#tools.until > Date.now()) return this.#tools.list;
+    const client = await this.#connected();
+    const { tools } = await client.listTools({}, { timeout: 10_000 });
+    this.#tools = { list: tools, until: Date.now() + LIST_FOR_MS };
+    return tools;
+  }
+
+  /** Sent once. A call that fails half way is never repeated, because the server may already have done the work. */
+  async call(tool: string, args: Args): Promise<CallToolResult> {
+    const client = await this.#connected();
+    try {
+      return (await client.callTool(
+        { name: tool, arguments: args },
+        { timeout: this.#config.timeoutSeconds * 1000 },
+      )) as CallToolResult;
+    } catch (error) {
+      // The next call starts with a new connection.
+      await this.close();
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    const client = this.#client;
+    this.#client = null;
+    this.#tools = null;
+    await client?.then((open) => open.close()).catch(() => {});
+  }
+}
+
+export class Upstreams {
+  readonly #servers: Map<string, Upstream>;
+
+  constructor(servers: Record<string, ServerConfig>) {
+    this.#servers = new Map(Object.entries(servers).map(([name, config]) => [name, new Upstream(name, config)]));
+  }
+
+  /** All tools of all servers, called "server__tool". A server that is away is left out and reported. */
+  async tools(onError: (server: string, error: Error) => void): Promise<Tool[]> {
+    const lists = await Promise.all(
+      [...this.#servers.values()].map(async (server) => {
+        try {
+          return (await server.tools()).map((tool) => ({ ...tool, name: `${server.name}__${tool.name}` }));
+        } catch (error) {
+          onError(server.name, error as Error);
+          return [];
+        }
+      }),
+    );
+    return lists.flat();
+  }
+
+  /** The server and the tool behind a name, or null when there is no such tool. Throws when the server is away. */
+  async find(name: string): Promise<{ call: (args: Args) => Promise<CallToolResult> } | null> {
+    const split = name.indexOf("__");
+    const server = this.#servers.get(name.slice(0, split));
+    const tool = name.slice(split + 2);
+    if (split < 0 || !server) return null;
+    if (!(await server.tools()).some((known) => known.name === tool)) return null;
+    return { call: (args) => server.call(tool, args) };
+  }
+
+  async close(): Promise<void> {
+    await Promise.all([...this.#servers.values()].map((server) => server.close()));
+  }
+}

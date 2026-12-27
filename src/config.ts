@@ -1,0 +1,81 @@
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+import { z } from "zod";
+import { compileRule, type Rule, ruleSchema } from "./rules.ts";
+
+const name = z.string().regex(/^[a-z0-9-]+$/, "use small letters, digits and hyphens");
+
+const serverSchema = z.union([
+  z.strictObject({
+    url: z.url(),
+    headers: z.record(z.string(), z.string()).default({}),
+    timeoutSeconds: z.number().positive().default(30),
+  }),
+  z.strictObject({
+    command: z.string(),
+    args: z.array(z.string()).default([]),
+    env: z.record(z.string(), z.string()).default({}),
+    timeoutSeconds: z.number().positive().default(30),
+  }),
+]);
+
+const fileSchema = z.strictObject({
+  agents: z.record(name, z.strictObject({ token: z.string().min(16, "a token needs at least 16 characters") })),
+  servers: z.record(name, serverSchema),
+  holds: z
+    .strictObject({
+      /** How long a call waits on the open connection before the agent is told to ask again. */
+      waitSeconds: z.number().min(0).max(50).default(20),
+      /** A call that nobody answers in this time is rejected. */
+      expireMinutes: z.number().positive().default(30),
+      /** How long an approved call may still be picked up by the agent. */
+      approvalMinutes: z.number().positive().default(10),
+      /** More waiting calls than this per agent are blocked, so nobody can bury the approvers. */
+      maxWaitingPerAgent: z.number().int().positive().default(20),
+    })
+    .prefault({}),
+  rules: z.array(ruleSchema),
+});
+
+export type ServerConfig = z.infer<typeof serverSchema>;
+export type Config = Omit<z.infer<typeof fileSchema>, "rules"> & { rules: Rule[] };
+
+/** Replaces ${NAME} with the environment variable, so that tokens do not have to be in the file. */
+function fillIn(value: unknown, env: NodeJS.ProcessEnv): unknown {
+  if (typeof value === "string") {
+    return value.replace(/\$\{(\w+)\}/g, (_, variable: string) => {
+      const found = env[variable];
+      if (!found) throw new Error(`the environment variable ${variable} is not set`);
+      return found;
+    });
+  }
+  if (Array.isArray(value)) return value.map((item) => fillIn(item, env));
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillIn(item, env)]));
+  }
+  return value;
+}
+
+export function parseConfig(text: string, env: NodeJS.ProcessEnv = process.env): Config {
+  const raw = parse(text) as Record<string, unknown>;
+  // Rules are left alone: a pattern in a rule may contain ${ on purpose.
+  const result = fileSchema.safeParse({
+    ...raw,
+    agents: fillIn(raw.agents, env),
+    servers: fillIn(raw.servers, env),
+  });
+  if (!result.success) throw new Error(z.prettifyError(result.error));
+
+  const names = result.data.rules.map((rule) => rule.name);
+  const twice = names.find((rule, index) => names.indexOf(rule) !== index);
+  if (twice) throw new Error(`there are two rules called ${twice}`);
+  return { ...result.data, rules: result.data.rules.map(compileRule) };
+}
+
+export function readConfig(path: string): Config {
+  try {
+    return parseConfig(readFileSync(path, "utf8"));
+  } catch (error) {
+    throw new Error(`${path}: ${(error as Error).message}`);
+  }
+}

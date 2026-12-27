@@ -1,0 +1,206 @@
+import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type Db, type Tx, transaction } from "./db.ts";
+import { canonical, type Json } from "./json.ts";
+import { append } from "./log.ts";
+
+export type Status = "waiting" | "approved" | "rejected" | "expired" | "used";
+
+export type Hold = {
+  id: string;
+  status: Status;
+  agent: string;
+  tool: string;
+  /** Masked. The real arguments are never stored. */
+  args: Json;
+  argsHash: string;
+  rules: string[];
+  createdAt: Date;
+  expiresAt: Date;
+  decidedAt: Date | null;
+  decidedBy: string | null;
+  note: string | null;
+};
+
+type Row = {
+  id: string;
+  status: Status;
+  agent: string;
+  tool: string;
+  args: string;
+  args_hash: string;
+  rules: string;
+  created_at: Date;
+  expires_at: Date;
+  decided_at: Date | null;
+  decided_by: string | null;
+  note: string | null;
+};
+
+const fromRow = (row: Row): Hold => ({
+  id: row.id,
+  status: row.status,
+  agent: row.agent,
+  tool: row.tool,
+  args: JSON.parse(row.args),
+  argsHash: row.args_hash,
+  rules: JSON.parse(row.rules),
+  createdAt: row.created_at,
+  expiresAt: row.expires_at,
+  decidedAt: row.decided_at,
+  decidedBy: row.decided_by,
+  note: row.note,
+});
+
+const about = (hold: Hold) => ({ call: hold.id, agent: hold.agent, tool: hold.tool, argsHash: hold.argsHash });
+
+type NewHold = Pick<Hold, "agent" | "tool" | "args" | "argsHash" | "rules">;
+type Limits = { expireMinutes: number; maxWaitingPerAgent: number };
+
+/**
+ * The hold that belongs to this exact call, or a new one. An agent that asks again with the same arguments must meet
+ * its earlier question, also when that was on another gateway that no longer exists.
+ */
+export async function openHold(db: Db, key: string, call: NewHold, limits: Limits): Promise<Hold | "too many"> {
+  return transaction(db, async (tx) => {
+    // Two identical calls at the same moment must not create two questions.
+    await tx.query("SELECT pg_advisory_xact_lock(4202, hashtext($1))", [call.agent]);
+    await expireOld(tx, key);
+    const { rows } = await tx.query<Row>(
+      `SELECT * FROM holds
+        WHERE agent = $1 AND tool = $2 AND args_hash = $3
+          AND (status IN ('waiting', 'approved') OR (status IN ('rejected', 'expired') AND NOT told_agent))
+        ORDER BY created_at DESC LIMIT 1`,
+      [call.agent, call.tool, call.argsHash],
+    );
+    if (rows[0]) return fromRow(rows[0]);
+
+    const waiting = await tx.query<{ n: number }>(
+      "SELECT count(*)::int AS n FROM holds WHERE agent = $1 AND status = 'waiting'",
+      [call.agent],
+    );
+    if ((waiting.rows[0]?.n ?? 0) >= limits.maxWaitingPerAgent) return "too many";
+
+    const created = await tx.query<Row>(
+      `INSERT INTO holds (id, status, agent, tool, args, args_hash, rules, expires_at)
+       VALUES ($1, 'waiting', $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING *`,
+      [
+        randomUUID(),
+        call.agent,
+        call.tool,
+        canonical(call.args),
+        call.argsHash,
+        JSON.stringify(call.rules),
+        limits.expireMinutes * 60,
+      ],
+    );
+    const hold = fromRow(created.rows[0] as Row);
+    await append(tx, key, { event: "held", ...about(hold), args: hold.args, rules: hold.rules });
+    return hold;
+  });
+}
+
+/** Waits until somebody has decided, the time is over, or the agent has gone. */
+export async function waitForAnswer(db: Db, key: string, id: string, ms: number, signal: AbortSignal): Promise<Hold> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const { rows } = await db.query<Row & { late: boolean }>(
+      "SELECT *, (status = 'waiting' AND expires_at <= now()) AS late FROM holds WHERE id = $1",
+      [id],
+    );
+    const row = rows[0] as Row & { late: boolean };
+    if (row.late) await transaction(db, (tx) => expireOld(tx, key));
+    else if (row.status !== "waiting" || Date.now() >= end || signal.aborted) return fromRow(row);
+    if (!row.late) await sleep(Math.min(500, Math.max(end - Date.now(), 0)));
+  }
+}
+
+export type Answer = "done" | "not waiting" | "other arguments";
+
+/** A person decides. `seenHash` is the fingerprint of the arguments that were on their screen. */
+export async function answerHold(
+  db: Db,
+  key: string,
+  answer: { id: string; approve: boolean; seenHash: string; by: string; note: string },
+  approvalMinutes: number,
+): Promise<Answer> {
+  return transaction(db, async (tx) => {
+    const { rows } = await tx.query<Row>("SELECT * FROM holds WHERE id = $1 FOR UPDATE", [answer.id]);
+    if (rows[0] && rows[0].args_hash !== answer.seenHash) return "other arguments";
+    // The condition on the status makes the first answer count when two people click at the same moment.
+    const updated = await tx.query<Row>(
+      `UPDATE holds SET status = $2, decided_at = now(), decided_by = $3, note = $4,
+                        usable_until = CASE WHEN $2 = 'approved' THEN now() + make_interval(secs => $5) END
+        WHERE id = $1 AND status = 'waiting' AND expires_at > now() RETURNING *`,
+      [answer.id, answer.approve ? "approved" : "rejected", answer.by, answer.note || null, approvalMinutes * 60],
+    );
+    if (!updated.rows[0]) return "not waiting";
+    const hold = fromRow(updated.rows[0]);
+    await append(tx, key, {
+      event: answer.approve ? "approved" : "rejected",
+      ...about(hold),
+      by: answer.by,
+      ...(answer.note && { detail: answer.note }),
+    });
+    return "done";
+  });
+}
+
+/**
+ * Uses up an approval, right before the call is forwarded. True for exactly one caller, on whichever gateway.
+ * If this process dies after this point, the call is not tried again: doing it twice would be worse than not at all.
+ */
+export async function useApproval(db: Db, key: string, id: string): Promise<boolean> {
+  return transaction(db, async (tx) => {
+    const { rows } = await tx.query<Row>(
+      `UPDATE holds SET status = 'used', told_agent = true
+        WHERE id = $1 AND status = 'approved' AND usable_until > now() RETURNING *`,
+      [id],
+    );
+    if (!rows[0]) return false;
+    const hold = fromRow(rows[0]);
+    await append(tx, key, { event: "released", ...about(hold), by: hold.decidedBy ?? "" });
+    return true;
+  });
+}
+
+/** The agent has heard this answer. The same call later is a new question. */
+export async function markTold(db: Db, id: string): Promise<void> {
+  await db.query("UPDATE holds SET told_agent = true WHERE id = $1", [id]);
+}
+
+/** Silence is a no. Runs before every lookup and every few seconds, so it does not depend on one timer. */
+export async function expireOld(tx: Tx, key: string): Promise<number> {
+  const { rows } = await tx.query<Row & { was_approved: boolean }>(
+    `UPDATE holds SET status = 'expired'
+      WHERE id IN (
+        SELECT id FROM holds
+         WHERE (status = 'waiting' AND expires_at <= now()) OR (status = 'approved' AND usable_until <= now())
+         FOR UPDATE SKIP LOCKED)
+      RETURNING *, decided_at IS NOT NULL AS was_approved`,
+  );
+  for (const row of rows) {
+    await append(tx, key, {
+      event: "expired",
+      ...about(fromRow(row)),
+      detail: row.was_approved ? "approved, but the agent did not come back for it" : "nobody answered in time",
+    });
+  }
+  return rows.length;
+}
+
+export async function listHolds(db: Db, which: "waiting" | "answered"): Promise<Hold[]> {
+  const { rows } = await db.query<Row>(
+    which === "waiting"
+      ? "SELECT * FROM holds WHERE status = 'waiting' AND expires_at > now() ORDER BY created_at LIMIT 200"
+      : "SELECT * FROM holds WHERE status <> 'waiting' ORDER BY coalesce(decided_at, expires_at) DESC LIMIT 30",
+  );
+  return rows.map(fromRow);
+}
+
+export async function countWaiting(db: Db): Promise<number> {
+  const { rows } = await db.query<{ n: number }>(
+    "SELECT count(*)::int AS n FROM holds WHERE status = 'waiting' AND expires_at > now()",
+  );
+  return rows[0]?.n ?? 0;
+}

@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!src
+!demo
+!web
+!config
+!eval
+!index.html
+!vite.config.ts
+!tsconfig.json
+**/node_modules
