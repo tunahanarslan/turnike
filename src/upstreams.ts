@@ -1,21 +1,30 @@
 import { type CallToolResult, Client, StreamableHTTPClientTransport, type Tool } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import type { ServerConfig } from "./config.ts";
-import type { Args } from "./json.ts";
+import { definitionOf } from "./definitions.ts";
+import type { Args, Json } from "./json.ts";
 
 const LIST_FOR_MS = 30_000;
+
+/** One tool behind the gateway. `listed` is what the agent gets to see. */
+export type Target = {
+  listed: Tool;
+  definition: Json;
+  config: ServerConfig;
+  call: (args: Args) => Promise<CallToolResult>;
+};
 
 /** One real MCP server behind the gateway. Connects on first use, and again after the connection was lost. */
 class Upstream {
   readonly name: string;
-  readonly #config: ServerConfig;
+  readonly config: ServerConfig;
   readonly #fetch: typeof fetch;
   #client: Promise<Client> | null = null;
   #tools: { list: Tool[]; until: number } | null = null;
 
   constructor(name: string, config: ServerConfig, fetcher: typeof fetch) {
     this.name = name;
-    this.#config = config;
+    this.config = config;
     this.#fetch = fetcher;
   }
 
@@ -28,7 +37,7 @@ class Upstream {
       this.#client = null;
       this.#tools = null;
     };
-    const config = this.#config;
+    const config = this.config;
     await client.connect(
       "url" in config
         ? new StreamableHTTPClientTransport(new URL(config.url), {
@@ -53,7 +62,7 @@ class Upstream {
     if (this.#tools && this.#tools.until > Date.now()) return this.#tools.list;
     const client = await this.#connected();
     // A server that is started here answers only when it is up, so this limit is also the time it has to start.
-    const { tools } = await client.listTools({}, { timeout: this.#config.timeoutSeconds * 1000 });
+    const { tools } = await client.listTools({}, { timeout: this.config.timeoutSeconds * 1000 });
     this.#tools = { list: tools, until: Date.now() + LIST_FOR_MS };
     return tools;
   }
@@ -64,7 +73,7 @@ class Upstream {
     try {
       return (await client.callTool(
         { name: tool, arguments: args },
-        { timeout: this.#config.timeoutSeconds * 1000 },
+        { timeout: this.config.timeoutSeconds * 1000 },
       )) as CallToolResult;
     } catch (error) {
       // The next call starts with a new connection.
@@ -92,11 +101,11 @@ export class Upstreams {
   }
 
   /** All tools of all servers, called "server__tool". A server that is away is left out and reported. */
-  async tools(onError: (server: string, error: Error) => void): Promise<Tool[]> {
+  async tools(onError: (server: string, error: Error) => void): Promise<Target[]> {
     const lists = await Promise.all(
       [...this.#servers.values()].map(async (server) => {
         try {
-          return (await server.tools()).map((tool) => ({ ...tool, name: `${server.name}__${tool.name}` }));
+          return (await server.tools()).map((tool) => this.#target(server, tool));
         } catch (error) {
           onError(server.name, error as Error);
           return [];
@@ -107,13 +116,22 @@ export class Upstreams {
   }
 
   /** The server and the tool behind a name, or null when there is no such tool. Throws when the server is away. */
-  async find(name: string): Promise<{ call: (args: Args) => Promise<CallToolResult> } | null> {
+  async find(name: string): Promise<Target | null> {
     const split = name.indexOf("__");
     const server = this.#servers.get(name.slice(0, split));
     const tool = name.slice(split + 2);
     if (split < 0 || !server) return null;
-    if (!(await server.tools()).some((known) => known.name === tool)) return null;
-    return { call: (args) => server.call(tool, args) };
+    const known = (await server.tools()).find((one) => one.name === tool);
+    return known ? this.#target(server, known) : null;
+  }
+
+  #target(server: Upstream, tool: Tool): Target {
+    return {
+      listed: { ...tool, name: `${server.name}__${tool.name}` },
+      definition: definitionOf(tool),
+      config: server.config,
+      call: (args) => server.call(tool.name, args),
+    };
   }
 
   async close(): Promise<void> {

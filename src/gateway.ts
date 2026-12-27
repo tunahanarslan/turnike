@@ -1,15 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import { type CallToolResult, createMcpHandler, type McpHttpHandler, Server } from "@modelcontextprotocol/server";
+import { cleanAnswer } from "./clean.ts";
 import type { Config } from "./config.ts";
 import { type Db, transaction } from "./db.ts";
+import { Definitions } from "./definitions.ts";
 import { type Hold, markTold, openHold, useApproval, waitForAnswer } from "./holds.ts";
 import { type Args, canonical, fingerprint } from "./json.ts";
 import { countUse } from "./limits.ts";
 import { append, type NewEntry } from "./log.ts";
-import { mask } from "./mask.ts";
+import { mask, maskText } from "./mask.ts";
 import { alwaysBlocked, decide, type Rule } from "./rules.ts";
-import { callsTotal, forwardSeconds, inSpan, ownSeconds } from "./telemetry.ts";
-import type { Upstreams } from "./upstreams.ts";
+import { callsTotal, forwardSeconds, foundTotal, inSpan, ownSeconds } from "./telemetry.ts";
+import type { Target, Upstreams } from "./upstreams.ts";
 
 export type Deps = { config: Config; db: Db; logKey: string; upstreams: Upstreams };
 
@@ -48,9 +50,11 @@ export class Gateway {
   readonly #deps: Deps;
   readonly #agents: Map<string, string>;
   readonly #handler: McpHttpHandler;
+  readonly #definitions: Definitions;
 
   constructor(deps: Deps) {
     this.#deps = deps;
+    this.#definitions = new Definitions(deps.db, deps.logKey);
     // Looked up by hash, so the time it takes says nothing about how much of a guess was right.
     this.#agents = new Map(Object.entries(deps.config.agents).map(([name, { token }]) => [sha256(token), name]));
     this.#handler = createMcpHandler((context) => this.#server(context.authInfo?.clientId ?? ""), {
@@ -86,13 +90,24 @@ export class Gateway {
       const tools = await upstreams.tools((name, error) =>
         console.error(JSON.stringify({ level: "error", message: `server ${name} is away: ${error.message}` })),
       );
-      return { tools: tools.filter((tool) => !alwaysBlocked(config.rules, agent, tool.name)) };
+      const listed = [];
+      for (const tool of tools) {
+        if (!alwaysBlocked(config.rules, agent, tool.listed.name) && (await this.#known(tool)))
+          listed.push(tool.listed);
+      }
+      return { tools: listed };
     });
     server.setRequestHandler("tools/call", async (request, context) => {
       const { name, arguments: args = {} } = request.params;
       return this.call(agent, name, args as Args, context.mcpReq.signal);
     });
     return server;
+  }
+
+  /** False while the description of the tool waits for a person. */
+  #known(tool: Target): Promise<boolean> {
+    if (!tool.config.pinTools) return Promise.resolve(true);
+    return this.#definitions.accepted(tool.listed.name, tool.definition);
   }
 
   /** The way of one tool call. If anything goes wrong before it is in the log, the call is not forwarded. */
@@ -125,6 +140,12 @@ export class Gateway {
       count("blocked");
     };
 
+    if (!(await this.#known(target))) {
+      await block({ detail: "the description of the tool waits for a person" });
+      return refusal(
+        "The description of this tool has changed or looks suspicious. The tool is off until a person accepts it.",
+      );
+    }
     if (action === "block") {
       await block({ rules: names(rules) });
       const why = rules.find((rule) => rule.reason)?.reason?.en;
@@ -137,7 +158,7 @@ export class Gateway {
       const full = await inSpan("turnike allow", () => this.#allow(id, call, rules));
       if (full === null) {
         count("allowed");
-        const { result, ms } = await this.#forward(id, call, () => target.call(args));
+        const { result, ms } = await this.#forward(id, call, target, args);
         ownSeconds.record((performance.now() - started - ms) / 1000);
         return result;
       }
@@ -162,27 +183,31 @@ export class Gateway {
     if (signal.aborted) return refusal("The connection was closed.");
     if (answered.status === "approved" && (await useApproval(db, logKey, answered.id))) {
       count("approved");
-      return (await this.#forward(answered.id, call, () => target.call(args))).result;
+      return (await this.#forward(answered.id, call, target, args)).result;
     }
     if (answered.status === "rejected" || answered.status === "expired") await markTold(db, answered.id);
     count(answered.status);
     return refusal(answerText(answered), answered);
   }
 
-  /** Sends the call to the real server, once, and writes down how it ended. */
-  async #forward(
-    id: string,
-    call: { agent: string; tool: string; argsHash: string },
-    send: () => Promise<CallToolResult>,
-  ) {
+  /** Sends the call to the real server, once, checks the answer, and writes down how it ended. */
+  async #forward(id: string, call: { agent: string; tool: string; argsHash: string }, target: Target, args: Args) {
     const { db, logKey } = this.#deps;
     const { agent, tool, argsHash } = call;
     const sent = performance.now();
     let result: CallToolResult;
-    let end: Pick<NewEntry, "event" | "detail">;
+    let end: Pick<NewEntry, "event" | "detail" | "found">;
     try {
-      result = await send();
-      end = { event: "finished", detail: result.isError ? "the tool reported an error" : "ok" };
+      const { answer, found } = cleanAnswer(await target.call(args), target.config.answers);
+      result = answer;
+      end = {
+        event: "finished",
+        detail: result.isError ? "the tool reported an error" : "ok",
+        ...(found.length > 0 && {
+          found: found.slice(0, 10).map((one) => `${one.kind}: ${maskText(one.text).slice(0, 1_000)}`),
+        }),
+      };
+      for (const { kind } of found) foundTotal.add(1, { tool, kind });
     } catch (error) {
       result = refusal("The server did not answer properly. It is not known whether the call was carried out.");
       end = { event: "failed", detail: (error as Error).message };

@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS holds (
 CREATE INDEX IF NOT EXISTS holds_same_call ON holds (agent, tool, args_hash, created_at DESC);
 CREATE INDEX IF NOT EXISTS holds_open ON holds (status) WHERE status IN ('waiting', 'approved');
 
+-- What the tools of the servers looked like. Without accepted_by, the definition waits for a person.
+CREATE TABLE IF NOT EXISTS tool_definitions (
+  tool        text NOT NULL,
+  hash        text NOT NULL,
+  definition  text NOT NULL,
+  accepted_by text,
+  accepted_at timestamptz,
+  PRIMARY KEY (tool, hash)
+);
+
 -- How often a limited rule was used on a day (UTC).
 CREATE TABLE IF NOT EXISTS daily_use (
   day   date NOT NULL,

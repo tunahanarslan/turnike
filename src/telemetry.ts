@@ -6,6 +6,9 @@ const meter = metrics.getMeter("turnike");
 export const callsTotal = meter.createCounter("turnike_calls", {
   description: "Tool calls by what happened to them",
 });
+export const foundTotal = meter.createCounter("turnike_found", {
+  description: "Suspicious texts in the answers of tools",
+});
 export const answerSeconds = meter.createHistogram("turnike_answer_seconds", {
   description: "Time from holding a call to the answer of a person",
   unit: "s",

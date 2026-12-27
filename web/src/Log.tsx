@@ -128,7 +128,19 @@ export function Log() {
                       </div>
                     ))}
                   </td>
-                  <td>{entry.args !== undefined && <Args args={entry.args as api.Hold["args"]} />}</td>
+                  <td>
+                    {entry.args !== undefined && <Args args={entry.args as api.Hold["args"]} />}
+                    {entry.found && (
+                      <details>
+                        <summary>{t.foundInAnswer}</summary>
+                        {entry.found.map((text, i) => (
+                          <p key={i}>
+                            <Revealed text={text} />
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

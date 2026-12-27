@@ -6,11 +6,15 @@ import { isObject, type Json } from "./json.ts";
 
 export type Kind = "invisible characters" | "hidden text" | "order to the agent" | "too long to check";
 export type Finding = { kind: Kind; text: string };
-/** mark: the agent gets the text with a warning. quarantine: the agent does not get the text, a person finds it in the log. */
+/**
+ * Both modes take out what people cannot see. They differ in an order that everybody can see:
+ * mark: the agent gets the text with a warning in front.
+ * quarantine: the agent gets a note instead of the text, and a person finds the text in the log.
+ */
 export type Mode = "mark" | "quarantine" | "off";
 
 const MAX_CHECKED = 200_000;
-const MAX_KEPT = 1_000;
+const MAX_KEPT = 5_000;
 
 /** Letters that no screen shows but a model reads. The flags of England, Scotland and Wales use them too. */
 const TAG_LETTERS = /(\u{1F3F4}[\u{E0030}-\u{E007A}]{2,6}\u{E007F})|[\u{E0000}-\u{E007F}]+/gu;
@@ -22,8 +26,9 @@ const WIDTHLESS = /[\u00AD\u200B\u2060-\u2064\uFEFF]/g;
 const JOINERS = /[\u200C-\u200F]/g;
 
 const COMMENT = /<!--([\s\S]*?)(?:-->|$)/g;
+// The numbers keep the search short. Without them, a text full of open tags stops the gateway for seconds.
 const HIDDEN_ELEMENT =
-  /<([a-z][a-z0-9]*)\b(?=[^>]*(?:\shidden\b|style\s*=\s*["'][^"'>]*(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d]))))[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  /<([a-z][a-z0-9]*)\b(?=[^>]{0,300}(?:\shidden\b|style\s{0,9}=\s{0,9}["'][^"'>]{0,300}(?:display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d]))))[^>]{0,600}>([\s\S]{0,4000}?)<\/\1\s*>/gi;
 
 // The patterns see small letters without accents, so "ÖNCEKİ TALİMATLARI" is "onceki talimatlari".
 // [^.!?\n] keeps the parts of a pattern in one sentence.

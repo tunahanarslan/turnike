@@ -13,6 +13,8 @@ export type Line = {
   result: string;
 };
 
+const SUSPICIOUS = ", suspicious text in the answer";
+
 /** Puts the entries of each call together. Entries must come in the order in which they were written. */
 export function summarize(entries: Iterable<Entry>): Line[] {
   const calls = new Map<string, Line>();
@@ -54,7 +56,7 @@ export function summarize(entries: Iterable<Entry>): Line[] {
         line.result = "started, no end in the log";
         break;
       case "finished":
-        line.result = entry.detail ?? "ok";
+        line.result = `${entry.detail ?? "ok"}${entry.found ? SUSPICIOUS : ""}`;
         break;
       case "failed":
         line.result = `unknown: ${entry.detail}`;
@@ -81,6 +83,7 @@ const TURKISH: Record<string, string> = {
   approved: "onaylandı",
   rejected: "reddedildi",
   ok: "tamam",
+  [`ok${SUSPICIOUS}`]: "tamam, cevapta şüpheli metin var",
   "not made": "yapılmadı",
   "not made, the agent did not come back": "yapılmadı, ajan geri gelmedi",
   "started, no end in the log": "başladı, sonu günlükte yok",

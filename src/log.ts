@@ -24,6 +24,8 @@ export type NewEntry = {
   /** The person who decided. */
   by?: string;
   detail?: string;
+  /** What the check of the answer found, with the text itself, masked. */
+  found?: string[];
 };
 
 export type Entry = NewEntry & { seq: number; at: string };

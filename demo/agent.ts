@@ -34,8 +34,7 @@ for (const [what, name, args] of calls) {
   console.log(`\nThe agent ${what}.\n  ${name} ${JSON.stringify(args)}`);
   for (;;) {
     const result = await client.callTool({ name, arguments: args });
-    const first = result.content[0];
-    console.log(`  ${first?.type === "text" ? first.text : JSON.stringify(first)}`);
+    for (const part of result.content) console.log(`  ${part.type === "text" ? part.text : JSON.stringify(part)}`);
     const hold = result._meta?.["turnike/hold"] as { status: string } | undefined;
     // While the call waits, a real agent would do other work or tell its user. This one just asks again.
     if (hold?.status !== "waiting") break;

@@ -5,17 +5,25 @@ import { compileRule, type Rule, ruleSchema } from "./rules.ts";
 
 const name = z.string().regex(/^[a-z0-9-]+$/, "use small letters, digits and hyphens");
 
+const serverOptions = {
+  timeoutSeconds: z.number().positive().default(30),
+  /** What happens to an answer with text that looks like an attack on the agent. See clean.ts. */
+  answers: z.enum(["mark", "quarantine", "off"]).default("mark"),
+  /** A changed description of a tool waits for a person. Off for servers that write the date into it, for example. */
+  pinTools: z.boolean().default(true),
+};
+
 const serverSchema = z.union([
   z.strictObject({
     url: z.url(),
     headers: z.record(z.string(), z.string()).default({}),
-    timeoutSeconds: z.number().positive().default(30),
+    ...serverOptions,
   }),
   z.strictObject({
     command: z.string(),
     args: z.array(z.string()).default([]),
     env: z.record(z.string(), z.string()).default({}),
-    timeoutSeconds: z.number().positive().default(30),
+    ...serverOptions,
   }),
 ]);
 

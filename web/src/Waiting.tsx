@@ -5,6 +5,9 @@ import { clock, relative, useLanguage, useTexts } from "./texts.ts";
 
 type Outcome = "approvedNow" | "rejectedNow" | "notWaiting";
 
+/** The same name as in src/holds.ts, which the page cannot import because it needs the database. */
+const GATEWAY = "(turnike)";
+
 const parts = (tool: string) => {
   const at = tool.indexOf("__");
   return { server: tool.slice(0, at), name: tool.slice(at + 2) };
@@ -34,13 +37,13 @@ function Card({ hold, now, onAnswered }: { hold: api.Hold; now: number; onAnswer
   const reasons = hold.reasons.flatMap((reason) =>
     reason ? [typeof reason === "string" ? reason : reason[language]] : [],
   );
-  const [first, ...rest] = t.wantsTo(hold.agent, name, server);
+  // The gateway asks about the tool itself. No agent waits for this answer.
+  const aboutTool = hold.agent === GATEWAY;
+  const title = aboutTool ? t.toolChanged(name, server) : t.wantsTo(hold.agent, name, server);
   return (
     <article className="card" aria-labelledby={`title-${hold.id}`}>
       <h2 id={`title-${hold.id}`}>
-        {[first, ...rest].map((part, i) =>
-          i % 2 === 0 && part !== undefined ? <strong key={i}>{part}</strong> : part,
-        )}
+        {title.map((part, i) => (i % 2 === 0 && part !== undefined ? <strong key={i}>{part}</strong> : part))}
       </h2>
       <p className="quiet">
         {t.asked(relative(language, hold.createdAt, now))}, {t.ends(relative(language, hold.expiresAt, now))}
@@ -54,10 +57,10 @@ function Card({ hold, now, onAnswered }: { hold: api.Hold; now: number; onAnswer
         </label>
         <div className="buttons">
           <button type="button" className="approve" disabled={busy} onClick={() => send("approve")}>
-            {busy ? t.sending : t.approve}
+            {busy ? t.sending : aboutTool ? t.acceptTool : t.approve}
           </button>
           <button type="button" className="reject" disabled={busy} onClick={() => send("reject")}>
-            {t.reject}
+            {aboutTool ? t.keepOff : t.reject}
           </button>
         </div>
       </form>
@@ -138,7 +141,9 @@ export function Waiting({ holds, now, reload }: { holds: api.Hold[]; now: number
               <strong>
                 {hold.agent}, {parts(hold.tool).name}
               </strong>
-              {t[done.outcome]}
+              {hold.agent === GATEWAY && done.outcome !== "notWaiting"
+                ? t[done.outcome === "approvedNow" ? "toolAccepted" : "toolStaysOff"]
+                : t[done.outcome]}
             </p>
           );
         }

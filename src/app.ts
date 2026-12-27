@@ -11,6 +11,7 @@ import type { Gateway } from "./gateway.ts";
 import { answerHold, listHolds } from "./holds.ts";
 import { recent, verify } from "./log.ts";
 import { entriesBetween, summarize, toCsv } from "./report.ts";
+import type { Reason } from "./rules.ts";
 import { answerSeconds } from "./telemetry.ts";
 
 type Parts = {
@@ -35,6 +36,24 @@ const TYPES: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".woff2": "font/woff2",
 };
+
+/** Questions of the gateway itself. */
+const OUR_REASONS: [string, Reason][] = [
+  [
+    "(changed tool)",
+    {
+      en: "The server changed what it tells agents about this tool. The tool is off until you accept the new text.",
+      tr: "Sunucu, bu araç hakkında ajanlara söylediği metni değiştirdi. Yeni metni kabul edene kadar araç kapalı.",
+    },
+  ],
+  [
+    "(suspicious tool)",
+    {
+      en: "The description of this new tool looks like an order to the agent. The tool is off until you accept it.",
+      tr: "Bu yeni aracın açıklaması ajana verilmiş bir emre benziyor. Kabul edene kadar araç kapalı.",
+    },
+  ],
+];
 
 /** Everything that listens on the main port: /mcp for agents, the rest for people. */
 export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir }: Parts): Hono {
@@ -76,7 +95,7 @@ export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir
   });
   app.post("/auth/sign-out", auth.signOut);
 
-  const reasons = new Map(config.rules.map((rule) => [rule.name, rule.reason]));
+  const reasons = new Map([...config.rules.map((rule) => [rule.name, rule.reason] as const), ...OUR_REASONS]);
   const api = new Hono<{ Variables: { person: { subject: string; name: string } } }>()
     .use(auth.required)
     .use(bodyLimit({ maxSize: 10_000 }))

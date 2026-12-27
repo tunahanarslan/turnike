@@ -6,6 +6,9 @@ import { append } from "./log.ts";
 
 export type Status = "waiting" | "approved" | "rejected" | "expired" | "used";
 
+/** Asks as if it were an agent when the gateway itself needs an answer. No agent in the config can have this name. */
+export const GATEWAY = "(turnike)";
+
 export type Hold = {
   id: string;
   status: Status;
@@ -142,6 +145,14 @@ export async function answerHold(
       by: answer.by,
       ...(answer.note && { detail: answer.note }),
     });
+    if (answer.approve && hold.agent === GATEWAY) {
+      // No agent comes back for this one, so the answer takes effect here.
+      await tx.query(
+        "UPDATE tool_definitions SET accepted_by = $3, accepted_at = now() WHERE tool = $1 AND hash = $2",
+        [hold.tool, hold.argsHash, answer.by],
+      );
+      await tx.query("UPDATE holds SET status = 'used', told_agent = true WHERE id = $1", [hold.id]);
+    }
     return "done";
   });
 }
