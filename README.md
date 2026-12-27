@@ -62,14 +62,16 @@ One YAML file names the agents, the servers and the rules ([the one of the demo]
 
 **If the database is away**, no call is made. A call that cannot be written down does not happen.
 
-![The log after the check: every call with the time, the agent, the tool, the decision, the person or rule, and the arguments.](docs/images/log.png)
+![The log after the check: every call with the time, the agent, the tool, the decision, the person or rule, and the arguments. The newest entry is open and shows a suspicious text in the answer of a tool.](docs/images/log.png)
 
 ## Four checks around the rules
 
 - **Answers of tools.** Text that people cannot see is taken out, and text that looks like an order to the agent gets a warning in front (`answers: mark`) or is held back (`answers: quarantine`). When a server changes the description of a tool, the tool is off until a person accepts the new text.
 - **Daily summary.** Held calls of rules with `digest: true` are asked about together, once a day. Every other held call is asked about at once. `notify` sends both to a chat.
 - **Limits.** `limits` sets how many calls and how much estimated cost one task or one day may use. A call that would go over it is not made. The agent program names its task in the header `Turnike-Task`.
-- **Traces.** `turnike trace` prints the calls of one task from the log, and `turnike compare` ends with exit code 1 when they are not the expected ones. [agent-trace.yml](.github/workflows/agent-trace.yml) is an example workflow.
+- **Traces.** `node src/cli.ts trace` prints the calls of one task from the log, and `node src/cli.ts compare` ends with exit code 1 when they are not the expected ones. [agent-trace.yml](.github/workflows/agent-trace.yml) is an example workflow. On the branch [example/broken-agent](https://github.com/tunahanarslan/turnike/compare/main...example/broken-agent) the demo agent pays without reading the order, and pays twice. The rules allow each of these calls, and [the run turns red](https://github.com/tunahanarslan/turnike/actions/runs/52135736481).
+
+![A tool whose description was changed by its server, with the text before and now and the buttons Accept this text and Keep the tool off. Below it the daily summary: three calls with a checkbox each, two of them marked, and the buttons Approve 2 marked and Reject 2 marked.](docs/images/summary.png)
 
 The check of answers finds known patterns and misses most others. On 54 texts that were put aside before the first pattern was written, it **missed 18 of 26** harmful ones and gave a false alarm on 3 of 28 harmless ones. The texts were written by the same author as the patterns. [All mistakes are listed](docs/measurements.md#how-often-is-the-check-of-answers-wrong).
 
@@ -94,8 +96,10 @@ Other limits:
 
 - It only helps if the agent has no other way to the servers. Keep them in a network that only Turnike can reach.
 - The key of the log must not be where the log is. Whoever has the key and the database can write a new history.
-- There is a limit for calls per day, but none for the sum of all amounts.
-- If a server changes what one of its tools does, Turnike does not notice.
+- There is a limit for calls and for their estimated cost, but none for the sum of an argument, like all refunds of a day.
+- The demo agents are scripts and not models. The comparison of traces was not tried with a real model.
+- If a server changes what one of its tools does and leaves the description as it was, Turnike does not notice.
+- Pictures and sounds in answers are passed on unchecked.
 - Regular expressions in the rules are run as they are. A badly written one can be slow.
 - Only tools are passed on. Resources and prompts of the MCP servers are not.
 - A server that Turnike starts itself (stdio) is started twice for each new connection, once by the MCP SDK to ask for its protocol version. The first call after a start is slow.
@@ -124,8 +128,8 @@ Node.js 22.18 or newer runs the TypeScript files as they are. Only the approval 
 ```sh
 npm ci
 npm run lint && npm run typecheck && npm run build
-npm test                  # 178 tests, needs Docker for PostgreSQL
-npm run eval              # the labelled calls
+npm test                  # 181 tests, needs Docker for PostgreSQL
+npm run eval              # the labelled calls and texts
 node scripts/smoke.ts     # end to end, against docker compose up
 ```
 
@@ -134,7 +138,7 @@ node scripts/smoke.ts     # end to end, against docker compose up
 | [src](src)       | The gateway. Start with [gateway.ts](src/gateway.ts), [rules.ts](src/rules.ts), [holds.ts](src/holds.ts) and [log.ts](src/log.ts) |
 | [web](web)       | The approval page (React)                                                                                                         |
 | [demo](demo)     | Two made up MCP servers, one over HTTP and one over stdio, and the agent                                                          |
-| [eval](eval)     | The labelled calls and the count of mistakes                                                                                      |
+| [eval](eval)     | The labelled calls and texts, and the count of mistakes                                                                           |
 | [deploy](deploy) | Helm chart, test cluster, Keycloak realm, Prometheus and Grafana                                                                  |
 | [site](site)     | Landing page in English and Turkish. Open `site/index.html`, it is not online                                                     |
 

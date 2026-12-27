@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { parse } from "yaml";
+import { createShop } from "../../demo/shop.ts";
 import type { Db } from "../../src/db.ts";
 import { compare, expectedSchema, traceOf, traceSchema } from "../../src/trace.ts";
 import { answer, call, newDatabase, startGateway, TOKEN } from "./setup.ts";
@@ -57,4 +58,19 @@ test("a call that was rejected or blocked is in the trace as what it was", async
   await answer(db, false);
   await call(agent, "shop__refund_order", refund);
   expect((await traceOf(db, "bad-day")).map((made) => made.outcome)).toEqual(["blocked", "rejected"]);
+});
+
+test("a call that got no answer is unknown and does not count as made", async () => {
+  const shop = createShop([]);
+  const two = await startGateway(db, {
+    shopFetch: async (url, init) => {
+      if (String(init?.body).includes('"tools/call"')) throw new Error("connection lost");
+      return shop.fetch(new Request(url, init));
+    },
+  });
+  await call(await two.connect(TOKEN, "cut-off"), "shop__get_order", { orderId });
+  await two.stop();
+  const trace = await traceOf(db, "cut-off");
+  expect(trace.map((made) => made.outcome)).toEqual(["unknown"]);
+  expect(compare(expected, trace)[0]).toMatchObject({ kind: "different", why: ["it was unknown, expected made"] });
 });

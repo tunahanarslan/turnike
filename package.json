@@ -15,7 +15,7 @@
     "typecheck": "tsc -p .",
     "lint": "biome ci .",
     "format": "biome check --write .",
-    "eval": "node eval/rules.ts test"
+    "eval": "node eval/rules.ts test && node eval/outputs.ts test"
   },
   "dependencies": {
     "@hono/node-server": "^2.2.0",

@@ -107,7 +107,8 @@ test("after a no the tool stays off, and nobody is asked again on the same day",
   const client = await connect();
   await names(client);
   await answer(db, false);
-  expect(await names(client)).toEqual([]);
+  // More than once, because the first look after an answer could be the one that forgets it.
+  for (let i = 0; i < 3; i++) expect(await names(client)).toEqual([]);
   expect(await listHolds(db, "waiting")).toEqual([]);
   // A day later the question comes back. holds has no rule against changes, so the test can turn the clock.
   await db.query("UPDATE holds SET decided_at = now() - interval '25 hours'");

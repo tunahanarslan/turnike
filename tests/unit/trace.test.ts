@@ -49,6 +49,17 @@ test("two calls in the wrong order are one difference with a name", () => {
   expect(wrong([refund, read, note, email])[0]).toMatch(/^wrong place/);
 });
 
+test("one call explains only one missing step", () => {
+  const twice = expectedSchema.parse({
+    steps: [{ tool: "shop__add_note" }, { tool: "shop__add_note" }, { tool: "shop__get_order" }],
+  });
+  expect(kinds([read, note], twice).sort()).toEqual([
+    "missing shop__add_note",
+    "ok shop__get_order",
+    "wrong place shop__add_note",
+  ]);
+});
+
 test("other arguments and another end are named", () => {
   const [, different] = compare(expected, [
     read,
@@ -73,6 +84,16 @@ test("an optional step can be there or not", () => {
   });
   expect(kinds([read], optional)).toEqual(["ok shop__get_order"]);
   expect(kinds([read, note], optional)).toEqual(["ok shop__get_order", "ok shop__add_note"]);
+
+  // A call that is fine at any place is not held against an optional step for the same tool.
+  const search = expectedSchema.parse({
+    steps: [
+      { tool: "shop__find_orders", when: { status: { is: "open" } }, optional: true },
+      { tool: "shop__get_order" },
+    ],
+    ignore: ["shop__find_orders"],
+  });
+  expect(kinds([look, read], search)).toEqual(["ok shop__get_order"]);
 });
 
 test("the command ends with 0, with 1 for a broken trace, and with 2 when nothing was checked", async () => {
