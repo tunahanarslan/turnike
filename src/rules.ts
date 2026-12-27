@@ -2,7 +2,7 @@ import { z } from "zod";
 import { type Args, isObject, type Json } from "./json.ts";
 
 /** What a condition can ask of one argument. Everything listed must be true. */
-const conditionSchema = z
+export const conditionSchema = z
   .strictObject({
     is: z.union([z.string(), z.number(), z.boolean()]),
     in: z.array(z.union([z.string(), z.number(), z.boolean()])).nonempty(),

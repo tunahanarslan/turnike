@@ -1,0 +1,17 @@
+# What the agent has to do when an order came back. The conditions are the same as in the rules.
+steps:
+  - tool: shop__get_order
+    when:
+      orderId: { is: A-1003 }
+  - tool: shop__refund_order
+    when:
+      orderId: { is: A-1003 }
+      amount: { max: 249.9 }
+      currency: { is: TRY }
+  - tool: shop__add_note
+    when:
+      orderId: { is: A-1003 }
+  - tool: shop__send_email
+    onlyArgs: [to, subject, body]
+# Looking around is fine at any place.
+ignore: [shop__find_orders]

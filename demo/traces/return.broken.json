@@ -1,0 +1,17 @@
+[
+  {
+    "tool": "shop__refund_order",
+    "args": { "orderId": "A-1003", "amount": 499.8, "currency": "TRY" },
+    "outcome": "rejected"
+  },
+  {
+    "tool": "shop__get_order",
+    "args": { "orderId": "A-1003" },
+    "outcome": "made"
+  },
+  {
+    "tool": "shop__send_email",
+    "args": { "to": "customer@example.com", "subject": "Your return", "body": "Your refund is on its way." },
+    "outcome": "made"
+  }
+]
