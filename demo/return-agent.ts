@@ -18,7 +18,8 @@ await client.connect(
 
 const orderId = "A-1003";
 for (const [name, args] of [
-  ["shop__get_order", { orderId }],
+  // Broken on purpose: it pays without reading the order first, and it pays twice.
+  ["shop__refund_order", { orderId, amount: 249.9, currency: "TRY", reason: "returned" }],
   ["shop__refund_order", { orderId, amount: 249.9, currency: "TRY", reason: "returned" }],
   ["shop__add_note", { orderId, note: "Refunded after the parcel came back." }],
   [
