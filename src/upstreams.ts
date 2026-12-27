@@ -9,12 +9,14 @@ const LIST_FOR_MS = 30_000;
 class Upstream {
   readonly name: string;
   readonly #config: ServerConfig;
+  readonly #fetch: typeof fetch;
   #client: Promise<Client> | null = null;
   #tools: { list: Tool[]; until: number } | null = null;
 
-  constructor(name: string, config: ServerConfig) {
+  constructor(name: string, config: ServerConfig, fetcher: typeof fetch) {
     this.name = name;
     this.#config = config;
+    this.#fetch = fetcher;
   }
 
   async #connect(): Promise<Client> {
@@ -29,7 +31,10 @@ class Upstream {
     const config = this.#config;
     await client.connect(
       "url" in config
-        ? new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { headers: config.headers } })
+        ? new StreamableHTTPClientTransport(new URL(config.url), {
+            requestInit: { headers: config.headers },
+            fetch: this.#fetch,
+          })
         : // The child gets only the variables that are named in the file, not the database password of the gateway.
           new StdioClientTransport({ command: config.command, args: config.args, env: config.env, stderr: "inherit" }),
     );
@@ -78,8 +83,11 @@ class Upstream {
 export class Upstreams {
   readonly #servers: Map<string, Upstream>;
 
-  constructor(servers: Record<string, ServerConfig>) {
-    this.#servers = new Map(Object.entries(servers).map(([name, config]) => [name, new Upstream(name, config)]));
+  /** Tests pass their own fetch and need no network. */
+  constructor(servers: Record<string, ServerConfig>, fetcher: typeof fetch = fetch) {
+    this.#servers = new Map(
+      Object.entries(servers).map(([name, config]) => [name, new Upstream(name, config, fetcher)]),
+    );
   }
 
   /** All tools of all servers, called "server__tool". A server that is away is left out and reported. */

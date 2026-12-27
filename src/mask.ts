@@ -2,7 +2,7 @@ import type { Json } from "./json.ts";
 
 /** Argument names whose value is a secret whatever it looks like. */
 const SECRET_NAME =
-  /^(.*[_-])?(password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credentials?|cookie|session[_-]?id|cvv|cvc|pin|parola|sifre|şifre)$/i;
+  /^(.*[_-])?(password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credentials?|cookie|session[_-]?id|cvv|cvc|pin|parola|[sş][iİ]fre)$/iu;
 
 /** Texts that are secrets whatever the argument is called. */
 const SECRET_TEXT: [string, RegExp][] = [
@@ -14,7 +14,7 @@ const SECRET_TEXT: [string, RegExp][] = [
   ["web token", /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g],
   ["bearer token", /(?<=\bbearer\s+)[A-Za-z0-9._~+/=-]{12,}/gi],
   ["password in address", /(?<=\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@/]+(?=@)/gi],
-  ["password in text", /(?<=\b(?:password|passwd|pwd|parola|şifre|api[_-]?key|secret|token)\s*[:=]\s*["']?)[^\s"',;]{4,}/giu],
+  ["password in text", /(?<=(?:password|passwd|pwd|parola|[sş][iİ]fre|api[_-]?key|secret|token)\s*[:=]\s*["']?)[^\s"',;]{4,}/giu],
 ];
 
 const CARD = /\b\d(?:[ -]?\d){12,18}\b/g;
