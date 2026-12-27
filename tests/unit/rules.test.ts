@@ -1,9 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { alwaysBlocked, compileRule, decide, type Rule, ruleSchema } from "../../src/rules.ts";
 import type { Args } from "../../src/json.ts";
+import { alwaysBlocked, compileRule, decide, type Rule, ruleSchema } from "../../src/rules.ts";
 
-const rule = (input: object): Rule => compileRule(ruleSchema.parse({ name: "r", action: "allow", tools: ["*"], ...input }));
-const action = (rules: Rule[], args: Args = {}, tool = "shop__pay", agent = "bot") => decide(rules, { agent, tool, args }).action;
+const rule = (input: object): Rule =>
+  compileRule(ruleSchema.parse({ name: "r", action: "allow", tools: ["*"], ...input }));
+const action = (rules: Rule[], args: Args = {}, tool = "shop__pay", agent = "bot") =>
+  decide(rules, { agent, tool, args }).action;
 /** Does an allow rule with this condition on `x` allow the call? */
 const meets = (condition: object, args: Args) => action([rule({ when: { x: condition } })], args) === "allow";
 
@@ -94,7 +96,9 @@ describe("mistakes in the file are found at the start", () => {
     expect(() => rule({ action: "hold", perDay: 3 })).toThrow("perDay");
   });
   test("a word that does not exist", () => {
-    expect(ruleSchema.safeParse({ name: "r", action: "allow", tools: ["*"], when: { x: { maximum: 5 } } }).success).toBe(false);
+    expect(
+      ruleSchema.safeParse({ name: "r", action: "allow", tools: ["*"], when: { x: { maximum: 5 } } }).success,
+    ).toBe(false);
     expect(ruleSchema.safeParse({ name: "r", action: "alow", tools: ["*"] }).success).toBe(false);
   });
 });

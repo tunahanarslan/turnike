@@ -9,7 +9,13 @@ beforeEach(async () => {
 });
 afterEach(() => db.end());
 
-const entry = (n: number): NewEntry => ({ event: "allowed", call: `call-${n}`, agent: "bot", tool: "shop__get_order", args: { n } });
+const entry = (n: number): NewEntry => ({
+  event: "allowed",
+  call: `call-${n}`,
+  agent: "bot",
+  tool: "shop__get_order",
+  args: { n },
+});
 const write = (n: number) => transaction(db, (tx) => append(tx, KEY, entry(n)));
 
 /** What somebody with full access to the database can do. */
@@ -28,7 +34,12 @@ test("an empty log and an untouched log are fine", async () => {
 test("a changed entry is found, with its number", async () => {
   for (const n of [1, 2, 3, 4]) await write(n);
   await asOwner(`UPDATE log SET entry = replace(entry, '"n":2', '"n":9') WHERE seq = 2`);
-  expect(await verify(db, KEY)).toEqual({ ok: false, entries: 1, seq: 2, problem: "entry 2 was changed after it was written" });
+  expect(await verify(db, KEY)).toEqual({
+    ok: false,
+    entries: 1,
+    seq: 2,
+    problem: "entry 2 was changed after it was written",
+  });
 });
 
 test("a removed entry is found", async () => {

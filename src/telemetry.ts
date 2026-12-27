@@ -44,7 +44,9 @@ export function watchWaiting(count: () => Promise<number>): void {
     .createObservableGauge("turnike_waiting", { description: "Calls that wait for a person right now" })
     .addCallback(async (result) => {
       // No value is better than a wrong zero when the database is away.
-      await count().then((n) => result.observe(n)).catch(() => {});
+      await count()
+        .then((n) => result.observe(n))
+        .catch(() => {});
     });
 }
 

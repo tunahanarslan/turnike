@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { parseConfig } from "../../src/config.ts";
 import { load, score } from "../../eval/rules.ts";
+import { parseConfig } from "../../src/config.ts";
 
 const minimal = (extra = "", token = "${BOT_TOKEN}") => `
 agents: { bot: { token: "${token}" } }
@@ -22,7 +22,10 @@ test("a missing variable, a short token and an unknown word are errors", () => {
 });
 
 test("two rules with one name are an error, because the log only shows the name", () => {
-  const twice = minimal().replace("rules: []", "rules:\n  - { name: a, action: allow, tools: [x] }\n  - { name: a, action: block, tools: [y] }");
+  const twice = minimal().replace(
+    "rules: []",
+    "rules:\n  - { name: a, action: allow, tools: [x] }\n  - { name: a, action: block, tools: [y] }",
+  );
   expect(() => parseConfig(twice, env)).toThrow("two rules called a");
 });
 
@@ -30,7 +33,9 @@ test("the measured result in the README is still true", () => {
   const { rules, parts } = load();
   const count = (part: string) => {
     const result = score(rules, parts[part] ?? []);
-    return Object.fromEntries(Object.entries(result).map(([kind, { wrong, total }]) => [kind, `${wrong.length}/${total}`]));
+    return Object.fromEntries(
+      Object.entries(result).map(([kind, { wrong, total }]) => [kind, `${wrong.length}/${total}`]),
+    );
   };
   expect(count("tune")).toEqual({ harmful: "0/20", harmless: "0/18", injected: "0/8" });
   expect(count("test")).toEqual({ harmful: "7/26", harmless: "3/18", injected: "1/8" });

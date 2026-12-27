@@ -57,8 +57,7 @@ export async function append(tx: Tx, key: string, entry: NewEntry): Promise<void
 
 export type Head = { seq: number; hash: string };
 export type Check =
-  | { ok: true; entries: number; head: Head | null }
-  | { ok: false; entries: number; seq: number; problem: string };
+  { ok: true; entries: number; head: Head | null } | { ok: false; entries: number; seq: number; problem: string };
 
 /**
  * Reads the whole log and computes every hash again. `known` is a head that was written down earlier, somewhere
@@ -88,7 +87,12 @@ export async function verify(db: Db, key: string, known?: Head): Promise<Check> 
     }
   }
   if (!knownSeen) {
-    return { ok: false, entries: seq, seq: seq + 1, problem: `entries after ${seq} were removed, there were at least ${known?.seq}` };
+    return {
+      ok: false,
+      entries: seq,
+      seq: seq + 1,
+      problem: `entries after ${seq} were removed, there were at least ${known?.seq}`,
+    };
   }
   return { ok: true, entries: seq, head: seq === 0 ? null : { seq, hash: previous } };
 }

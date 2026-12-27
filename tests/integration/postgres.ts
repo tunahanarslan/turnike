@@ -17,9 +17,22 @@ export default async function setup(project: TestProject) {
   const remove = () => execFileSync("docker", ["rm", "-f", NAME], { stdio: "ignore" });
   remove();
   execFileSync("docker", [
-    "run", "--rm", "-d", "--name", NAME, "-p", `127.0.0.1:${PORT}:5432`,
-    "-e", "POSTGRES_PASSWORD=test", "--tmpfs", "/var/lib/postgresql",
-    "postgres:18-alpine", "-c", "fsync=off", "-c", "max_connections=300",
+    "run",
+    "--rm",
+    "-d",
+    "--name",
+    NAME,
+    "-p",
+    `127.0.0.1:${PORT}:5432`,
+    "-e",
+    "POSTGRES_PASSWORD=test",
+    "--tmpfs",
+    "/var/lib/postgresql",
+    "postgres:18-alpine",
+    "-c",
+    "fsync=off",
+    "-c",
+    "max_connections=300",
   ]);
   const url = `postgres://postgres:test@127.0.0.1:${PORT}`;
   for (let attempt = 0; ; attempt++) {

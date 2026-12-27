@@ -37,7 +37,9 @@ async function main(): Promise<number> {
       }
       console.log(`OK: ${result.entries} entries, nothing was changed.`);
       if (result.head) console.log(`Head: ${result.head.seq}:${result.head.hash}`);
-      console.log("Keep the head somewhere else. With --head, a later check also sees if entries at the end are missing.");
+      console.log(
+        "Keep the head somewhere else. With --head, a later check also sees if entries at the end are missing.",
+      );
       return 0;
     }
     case "report": {

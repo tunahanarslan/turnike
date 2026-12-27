@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Db } from "../../src/db.ts";
 import { listHolds } from "../../src/holds.ts";
 import { verify } from "../../src/log.ts";
-import { answer, call, events, KEY, newDatabase, startGateway, textOf, TOKEN, waitingHold } from "./setup.ts";
+import { answer, call, events, KEY, newDatabase, startGateway, TOKEN, textOf, waitingHold } from "./setup.ts";
 
 let db: Db;
 let running: { stop: () => Promise<void> }[] = [];
@@ -96,8 +96,17 @@ describe("allow and block", () => {
   });
 
   test("the daily limit holds for all gateways together, then a person decides", async () => {
-    const first = await start({ config: (c) => { c.holds.waitSeconds = 0; } });
-    const second = await start({ config: (c) => { c.holds.waitSeconds = 0; }, done: first.done });
+    const first = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+    });
+    const second = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+      done: first.done,
+    });
     const clients = [await first.connect(), await second.connect()];
     const results = await Promise.all(
       Array.from({ length: 8 }, (_, n) =>
@@ -139,7 +148,11 @@ describe("a person decides", () => {
   });
 
   test("silence is a no", async () => {
-    const one = await start({ config: (c) => { c.holds.expireMinutes = 1 / 60; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.expireMinutes = 1 / 60;
+      },
+    });
     const result = await call(await one.connect(), "shop__refund_order", refund);
     expect(textOf(result)).toBe("Rejected: nobody answered in time. The call was not made.");
     expect(one.done).toEqual([]);
@@ -150,7 +163,11 @@ describe("a person decides", () => {
   });
 
   test("the approval is only for the arguments that were shown", async () => {
-    const one = await start({ config: (c) => { c.holds.waitSeconds = 0; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+    });
     const client = await one.connect();
     await call(client, "shop__refund_order", refund);
     await answer(db, true);
@@ -164,7 +181,12 @@ describe("a person decides", () => {
   });
 
   test("the approval is not for another tool or another agent", async () => {
-    const one = await start({ config: (c) => { c.holds.waitSeconds = 0; c.rules = []; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+        c.rules = [];
+      },
+    });
     const args = { customerId: "c-01" };
     await call(await one.connect(), "shop__delete_customer", args);
     await answer(db, true);
@@ -174,7 +196,11 @@ describe("a person decides", () => {
   });
 
   test("one approval is one call", async () => {
-    const one = await start({ config: (c) => { c.holds.waitSeconds = 0; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+    });
     const client = await one.connect();
     await call(client, "shop__refund_order", refund);
     await answer(db, true);
@@ -214,7 +240,11 @@ describe("a person decides", () => {
   });
 
   test("an approval that nobody picks up ends", async () => {
-    const one = await start({ config: (c) => { c.holds.waitSeconds = 0; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+    });
     const client = await one.connect();
     await call(client, "shop__refund_order", refund);
     await answer(db, true);
@@ -225,7 +255,11 @@ describe("a person decides", () => {
   });
 
   test("an agent cannot bury the approvers under questions", async () => {
-    const one = await start({ config: (c) => { c.holds.waitSeconds = 0; } });
+    const one = await start({
+      config: (c) => {
+        c.holds.waitSeconds = 0;
+      },
+    });
     const client = await one.connect();
     for (let n = 1; n <= 5; n++) await call(client, "shop__refund_order", { ...refund, amount: n });
     const sixth = await call(client, "shop__refund_order", { ...refund, amount: 6 });

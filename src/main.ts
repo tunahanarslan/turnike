@@ -5,19 +5,29 @@ import { startTelemetry } from "./telemetry.ts";
 // Before the other modules are loaded, because they create their counters when they are loaded.
 const stopTelemetry = startTelemetry(Number(process.env.METRICS_PORT ?? 9464));
 
-const [{ createApp }, { Auth }, { readConfig }, { migrate, openDb, transaction }, env, { Gateway }, holds, log, telemetry, { Upstreams }] =
-  await Promise.all([
-    import("./app.ts"),
-    import("./auth.ts"),
-    import("./config.ts"),
-    import("./db.ts"),
-    import("./env.ts"),
-    import("./gateway.ts"),
-    import("./holds.ts"),
-    import("./log.ts"),
-    import("./telemetry.ts"),
-    import("./upstreams.ts"),
-  ]);
+const [
+  { createApp },
+  { Auth },
+  { readConfig },
+  { migrate, openDb, transaction },
+  env,
+  { Gateway },
+  holds,
+  log,
+  telemetry,
+  { Upstreams },
+] = await Promise.all([
+  import("./app.ts"),
+  import("./auth.ts"),
+  import("./config.ts"),
+  import("./db.ts"),
+  import("./env.ts"),
+  import("./gateway.ts"),
+  import("./holds.ts"),
+  import("./log.ts"),
+  import("./telemetry.ts"),
+  import("./upstreams.ts"),
+]);
 
 const config = readConfig(env.configPath());
 const logKey = env.logKeyFromEnv();
@@ -36,7 +46,10 @@ const quietly = (what: string, work: () => Promise<unknown>) => () =>
   void work().catch((error) => console.error(JSON.stringify({ level: "error", message: `${what}: ${error.message}` })));
 
 // Calls that nobody answered become rejected even when no agent asks about them again.
-const expire = setInterval(quietly("expire", () => transaction(db, (tx) => holds.expireOld(tx, logKey))), 5_000);
+const expire = setInterval(
+  quietly("expire", () => transaction(db, (tx) => holds.expireOld(tx, logKey))),
+  5_000,
+);
 // The newest hash also goes to the output of the process. Kept there, it proves later that no entry was removed.
 const printHead = setInterval(
   quietly("log head", async () => {

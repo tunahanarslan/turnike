@@ -63,7 +63,10 @@ export class Gateway {
     const token = /^Bearer (\S+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
     const agent = token && this.#agents.get(sha256(token));
     if (!agent) {
-      return Response.json({ error: "unknown agent token" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
+      return Response.json(
+        { error: "unknown agent token" },
+        { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+      );
     }
     return this.#handler.fetch(request, { authInfo: { token, clientId: agent, scopes: [] } });
   }
@@ -75,7 +78,10 @@ export class Gateway {
   /** A new small MCP server for every request. All memory between requests is in PostgreSQL. */
   #server(agent: string): Server {
     const { config, upstreams } = this.#deps;
-    const server = new Server({ name: "turnike", version: "0.1.0" }, { capabilities: { tools: {} }, openTelemetry: true });
+    const server = new Server(
+      { name: "turnike", version: "0.1.0" },
+      { capabilities: { tools: {} }, openTelemetry: true },
+    );
     server.setRequestHandler("tools/list", async () => {
       const tools = await upstreams.tools((name, error) =>
         console.error(JSON.stringify({ level: "error", message: `server ${name} is away: ${error.message}` })),
@@ -94,7 +100,9 @@ export class Gateway {
     try {
       return await this.#decided(agent, tool, args, signal);
     } catch (error) {
-      console.error(JSON.stringify({ level: "error", message: `call of ${tool} stopped: ${(error as Error).message}` }));
+      console.error(
+        JSON.stringify({ level: "error", message: `call of ${tool} stopped: ${(error as Error).message}` }),
+      );
       callsTotal.add(1, { agent, tool, result: "error" });
       return refusal("The gateway has a problem and could not record this call, so the call was not made.");
     }
@@ -162,7 +170,11 @@ export class Gateway {
   }
 
   /** Sends the call to the real server, once, and writes down how it ended. */
-  async #forward(id: string, call: { agent: string; tool: string; argsHash: string }, send: () => Promise<CallToolResult>) {
+  async #forward(
+    id: string,
+    call: { agent: string; tool: string; argsHash: string },
+    send: () => Promise<CallToolResult>,
+  ) {
     const { db, logKey } = this.#deps;
     const { agent, tool, argsHash } = call;
     const sent = performance.now();
@@ -179,7 +191,9 @@ export class Gateway {
     forwardSeconds.record(ms / 1000, { tool });
     // The work is done. Without this entry the log shows a call that started and has no end, which is the truth.
     await transaction(db, (tx) => append(tx, logKey, { ...end, call: id, agent, tool, argsHash })).catch((error) =>
-      console.error(JSON.stringify({ level: "error", message: `the end of call ${id} is not in the log: ${error.message}` })),
+      console.error(
+        JSON.stringify({ level: "error", message: `the end of call ${id} is not in the log: ${error.message}` }),
+      ),
     );
     return { result, ms };
   }

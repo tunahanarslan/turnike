@@ -51,5 +51,5 @@ test("the file opens in a spreadsheet without running anything", () => {
   const csv = toCsv(summarize([entry("1", "blocked", { tool: "=cmd()", rules: ['a"b'] })]), "tr");
   expect(csv.startsWith('\uFEFF"Zaman (UTC)","Ajan"')).toBe(true);
   expect(csv).toContain(`"'=cmd()"`);
-  expect(csv).toContain('"rule a""b"');
+  expect(csv).toContain('"engellendi","rule a""b","yapılmadı"');
 });

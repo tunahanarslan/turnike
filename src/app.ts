@@ -10,9 +10,18 @@ import type { Db } from "./db.ts";
 import type { Gateway } from "./gateway.ts";
 import { answerHold, listHolds } from "./holds.ts";
 import { recent, verify } from "./log.ts";
+import { entriesBetween, summarize, toCsv } from "./report.ts";
 import { answerSeconds } from "./telemetry.ts";
 
-type Parts = { config: Config; db: Db; logKey: string; gateway: Gateway; auth: Auth; publicUrl: string; webDir: string };
+type Parts = {
+  config: Config;
+  db: Db;
+  logKey: string;
+  gateway: Gateway;
+  auth: Auth;
+  publicUrl: string;
+  webDir: string;
+};
 
 const answerSchema = z.strictObject({
   argsHash: z.string(),
@@ -45,7 +54,12 @@ export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir
 
   app.use(
     secureHeaders({
-      contentSecurityPolicy: { defaultSrc: ["'self'"], frameAncestors: ["'none'"], baseUri: ["'none'"], formAction: ["'self'"] },
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'self'"],
+      },
       referrerPolicy: "no-referrer",
     }),
   );
@@ -101,7 +115,14 @@ export function createApp({ config, db, logKey, gateway, auth, publicUrl, webDir
       const before = Number(c.req.query("before")) || undefined;
       return c.json(await recent(db, { ...(before && { before }), search: c.req.query("search") ?? "" }));
     })
-    .get("/log/check", async (c) => c.json(await verify(db, logKey)));
+    .get("/log/check", async (c) => c.json(await verify(db, logKey)))
+    .get("/report.csv", async (c) => {
+      const lines = summarize(await entriesBetween(db, c.req.query("from") ?? "", c.req.query("to") ?? "9999"));
+      return c.body(toCsv(lines, c.req.query("lang") === "tr" ? "tr" : "en"), 200, {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="turnike.csv"',
+      });
+    });
   app.route("/api", api);
 
   app.get("*", async (c) => {

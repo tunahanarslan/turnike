@@ -43,12 +43,18 @@ export async function newDatabase(): Promise<Db> {
  * A gateway without any port: the client talks to it by function calls, and it talks to the shop the same way.
  * Two of them with the same database behave like two pods.
  */
-export async function startGateway(db: Db, options: { config?: (config: Config) => void; done?: Done[]; shopFetch?: typeof fetch } = {}) {
+export async function startGateway(
+  db: Db,
+  options: { config?: (config: Config) => void; done?: Done[]; shopFetch?: typeof fetch } = {},
+) {
   const done = options.done ?? [];
   const shop = createShop(done);
   const config = parseConfig(CONFIG);
   options.config?.(config);
-  const upstreams = new Upstreams(config.servers, options.shopFetch ?? ((url, init) => shop.fetch(new Request(url, init))));
+  const upstreams = new Upstreams(
+    config.servers,
+    options.shopFetch ?? ((url, init) => shop.fetch(new Request(url, init))),
+  );
   const gateway = new Gateway({ config, db, logKey: KEY, upstreams });
   const clients: Client[] = [];
 

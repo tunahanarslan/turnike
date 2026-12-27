@@ -74,6 +74,19 @@ const COLUMNS: [keyof Line, { en: string; tr: string }][] = [
   ["result", { en: "Result", tr: "Sonuç" }],
 ];
 
+const TURKISH: Record<string, string> = {
+  allowed: "izin verildi",
+  blocked: "engellendi",
+  waiting: "bekliyor",
+  approved: "onaylandı",
+  rejected: "reddedildi",
+  ok: "tamam",
+  "not made": "yapılmadı",
+  "not made, the agent did not come back": "yapılmadı, ajan geri gelmedi",
+  "started, no end in the log": "başladı, sonu günlükte yok",
+  "nobody answered in time": "kimse zamanında cevaplamadı",
+};
+
 /** A cell that starts with = or @ would be run as a formula by a spreadsheet, and agents write these texts. */
 function cell(text: string): string {
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
@@ -83,7 +96,13 @@ function cell(text: string): string {
 export function toCsv(lines: Line[], language: "en" | "tr"): string {
   const rows = [
     COLUMNS.map(([, title]) => cell(title[language])),
-    ...lines.map((line) => COLUMNS.map(([key]) => cell(line[key]))),
+    ...lines.map((line) =>
+      COLUMNS.map(([key]) => {
+        // Only our own words are translated, never what an agent sent.
+        const ours = key === "decision" || key === "decidedBy" || key === "result";
+        return cell((ours && language === "tr" && TURKISH[line[key]]) || line[key]);
+      }),
+    ),
   ];
   // The mark at the start tells Excel that the file is UTF-8, otherwise Turkish letters break.
   return `\uFEFF${rows.map((row) => row.join(",")).join("\r\n")}\r\n`;

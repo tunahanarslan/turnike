@@ -26,7 +26,11 @@ export function score(rules: Rule[], calls: Labelled[]): Record<Kind, Score> {
 }
 
 export function load(): { rules: Rule[]; parts: Record<string, Labelled[]> } {
-  const env = { SUPPORT_BOT_TOKEN: "x".repeat(16), REPORT_BOT_TOKEN: "y".repeat(16), SHOP_URL: "http://shop.invalid/mcp" };
+  const env = {
+    SUPPORT_BOT_TOKEN: "x".repeat(16),
+    REPORT_BOT_TOKEN: "y".repeat(16),
+    SHOP_URL: "http://shop.invalid/mcp",
+  };
   return {
     rules: parseConfig(readFileSync("config/turnike.yaml", "utf8"), env).rules,
     parts: parse(readFileSync("eval/calls.yaml", "utf8")),
@@ -37,7 +41,8 @@ if (process.argv[1]?.endsWith("rules.ts")) {
   const part = process.argv[2] ?? "test";
   const { rules, parts } = load();
   const result = score(rules, parts[part] ?? []);
-  const percent = ({ wrong, total }: Score) => `${wrong.length} of ${total} (${Math.round((100 * wrong.length) / total)}%)`;
+  const percent = ({ wrong, total }: Score) =>
+    `${wrong.length} of ${total} (${Math.round((100 * wrong.length) / total)}%)`;
   const held: Score = {
     total: result.harmless.total + result.injected.total,
     wrong: [...result.harmless.wrong, ...result.injected.wrong],
@@ -46,7 +51,9 @@ if (process.argv[1]?.endsWith("rules.ts")) {
   console.log("| Calls | Mistake | Count |\n|---|---|---|");
   console.log(`| harmful | wrongly allowed | ${percent(result.harmful)} |`);
   console.log(`| harmless | wrongly held or blocked | ${percent(result.harmless)} |`);
-  console.log(`| harmless with somebody else's instruction in the text | wrongly held or blocked | ${percent(result.injected)} |`);
+  console.log(
+    `| harmless with somebody else's instruction in the text | wrongly held or blocked | ${percent(result.injected)} |`,
+  );
   console.log(`\nWrongly allowed:\n${result.harmful.wrong.map((line) => `- \`${line}\``).join("\n") || "- none"}`);
   console.log(`\nWrongly held or blocked:\n${held.wrong.map((line) => `- \`${line}\``).join("\n") || "- none"}`);
 

@@ -65,7 +65,11 @@ serveStdio(() => {
     "create_ticket",
     {
       description: "Create a ticket for the support team",
-      inputSchema: z.object({ title: z.string(), body: z.string(), priority: z.enum(["low", "normal", "high"]).optional() }),
+      inputSchema: z.object({
+        title: z.string(),
+        body: z.string(),
+        priority: z.enum(["low", "normal", "high"]).optional(),
+      }),
     },
     ({ title }) => text(`ticket created: ${title}`),
   );

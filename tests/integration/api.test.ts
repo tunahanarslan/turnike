@@ -15,7 +15,13 @@ beforeEach(async () => {
   db = await newDatabase();
   one = await startGateway(db);
   const auth = new Auth(
-    { issuer: "http://sign-in.invalid", clientId: "turnike", clientSecret: "x", publicUrl: URL_, role: "turnike-approver" },
+    {
+      issuer: "http://sign-in.invalid",
+      clientId: "turnike",
+      clientSecret: "x",
+      publicUrl: URL_,
+      role: "turnike-approver",
+    },
     db,
   );
   app = createApp({ config: one.config, db, logKey: KEY, gateway: one.gateway, auth, publicUrl: URL_, webDir: "web" });
@@ -27,7 +33,11 @@ afterEach(async () => {
 
 async function session(data: object, seconds = 60): Promise<string> {
   const id = crypto.randomUUID();
-  await db.query("INSERT INTO sessions VALUES ($1, $2, now() + make_interval(secs => $3))", [sha256(id), JSON.stringify(data), seconds]);
+  await db.query("INSERT INTO sessions VALUES ($1, $2, now() + make_interval(secs => $3))", [
+    sha256(id),
+    JSON.stringify(data),
+    seconds,
+  ]);
   return `turnike_session=${id}`;
 }
 const ayse = () => session({ person: { subject: "1", name: "Ayşe" } });
@@ -64,6 +74,17 @@ test("a person sees the arguments, approves, and the waiting call goes through",
   expect(await verify(db, KEY)).toMatchObject({ ok: true });
 });
 
+test("the report has one line per call", async () => {
+  await call(await one.connect(), "shop__get_order", { orderId: "A-1001" });
+  const response = await app.request(`${URL_}/api/report.csv?lang=tr`, { headers: { cookie: await ayse() } });
+  const lines = new TextDecoder("utf-8", { ignoreBOM: false })
+    .decode(await response.arrayBuffer())
+    .trim()
+    .split("\r\n");
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toMatch(/"support-bot","shop__get_order",.*"izin verildi","rule read-orders","tamam"$/);
+});
+
 test("the first answer counts", async () => {
   const pending = call(await one.connect(), "shop__refund_order", refund);
   const hold = await waitingHold(db);
@@ -91,13 +112,18 @@ test("another website cannot approve with the cookie of a signed in person", asy
   const hold = await waitingHold(db);
   const body = { argsHash: hold.argsHash };
   expect((await post(`/api/holds/${hold.id}/approve`, await ayse(), body, "http://evil.test")).status).toBe(403);
-  const noOrigin = await app.request(`${URL_}/api/holds/${hold.id}/approve`, { method: "POST", headers: { cookie: await ayse() } });
+  const noOrigin = await app.request(`${URL_}/api/holds/${hold.id}/approve`, {
+    method: "POST",
+    headers: { cookie: await ayse() },
+  });
   expect(noOrigin.status).toBe(403);
   expect((await waitingHold(db)).status).toBe("waiting");
 });
 
 test("the token of an agent does not open the page for people", async () => {
-  const response = await app.request(`${URL_}/api/holds`, { headers: { authorization: "Bearer token-of-the-support-bot" } });
+  const response = await app.request(`${URL_}/api/holds`, {
+    headers: { authorization: "Bearer token-of-the-support-bot" },
+  });
   expect(response.status).toBe(401);
 });
 
@@ -114,7 +140,13 @@ test("a sign in can only be finished by the browser that started it", async () =
 
 test("only files of the page are served", async () => {
   expect((await app.request(`${URL_}/`)).headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
-  for (const path of ["/../package.json", "/%2e%2e/package.json", "/..%5cpackage.json", "/src/App.tsx", "/nothing.js"]) {
+  for (const path of [
+    "/../package.json",
+    "/%2e%2e/package.json",
+    "/..%5cpackage.json",
+    "/src/App.tsx",
+    "/nothing.js",
+  ]) {
     expect((await app.request(`${URL_}${path}`)).status, path).toBe(404);
   }
 });
@@ -123,7 +155,15 @@ test("health does not need the database, readiness does", async () => {
   expect((await app.request(`${URL_}/readyz`)).status).toBe(200);
   const broken = await newDatabase();
   await broken.end();
-  const other = createApp({ config: one.config, db: broken, logKey: KEY, gateway: one.gateway, auth: new Auth({} as never, broken), publicUrl: URL_, webDir: "web" });
+  const other = createApp({
+    config: one.config,
+    db: broken,
+    logKey: KEY,
+    gateway: one.gateway,
+    auth: new Auth({} as never, broken),
+    publicUrl: URL_,
+    webDir: "web",
+  });
   expect((await other.request(`${URL_}/readyz`)).status).toBe(503);
   expect((await other.request(`${URL_}/healthz`)).status).toBe(200);
 });
