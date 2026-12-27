@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Turnike: yapay zekâ ajanın önce sorar</title>
+    <meta name="description" content="Turnike, yapay zekâ ajanların ile kullandıkları sistemlerin arasında durur. Zararsız çağrıları kurallar geçirir. Kalanı, içinizden biri evet diyene kadar bekler. Kimin evet dediği günlükte yazar." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="en" href="index.html" />
+    <link rel="stylesheet" href="site.css" />
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="sign">
+      <div class="wide">
+        <div class="top">
+          <span class="brand"><img src="icon.svg" alt="" />Turnike</span>
+          <a href="https://github.com/tunahanarslan/turnike">Kod</a>
+          <a href="index.html" lang="en">English</a>
+        </div>
+        <div class="hero">
+          <h1>Ajanın önce sorar, sonra yapar.</h1>
+          <p>Turnike, yapay zekâ ajanların ile kullandıkları sistemlerin arasında durur. Zararsız çağrıları kurallar geçirir. Kalanı, içinizden biri evet diyene kadar bekler. Kimin evet dediği günlükte yazar.</p>
+        </div>
+      </div>
+    </header>
+    <main class="wide">
+      <div class="gate">
+        <div class="lanes">
+          <div class="lane pass"><h2>Geçer</h2><ul id="pass"></ul></div>
+          <div class="lane wait"><h2>Seni bekler</h2><div id="wait" aria-live="polite"></div></div>
+          <div class="lane stop"><h2>Geçemez</h2><ul id="stop"></ul></div>
+        </div>
+        <div class="record">
+          <div class="head">
+            <h2>Günlük</h2>
+            <p class="state" id="state" role="status"></p>
+            <button type="button" id="tamper"></button>
+          </div>
+          <div class="scroll"><table><tbody id="rows"></tbody></table></div>
+          <p class="small">Bu, tarayıcında çalışan küçük bir model. Önce çağrıyı cevapla, sonra geçmişi değiştir ve günlüğün ne dediğine bak.</p>
+        </div>
+      </div>
+
+      <section class="two">
+        <div>
+          <h2>Neyin geçeceğini sen yazarsın</h2>
+          <p>Kurallar tek dosyada durur: hangi ajan, hangi araç, hangi değerler, günde kaç kez. İki kural çelişirse sıkı olan kazanır, yani sıraları hiç önemli değildir.</p>
+          <p>Hiçbir kuralda geçmeyen araç bir insanı bekler. Sunucularından birine yeni eklenen araç kazayla açık kalmaz.</p>
+        </div>
+        <pre><code><em>- name:</em> small-refund-lira
+  <em>action:</em> allow
+  <em>agents:</em> [support-bot]
+  <em>tools:</em> [shop__refund_order]
+  <em>when:</em>
+    amount: { max: 250 }
+    currency: { is: TRY }
+  <em>perDay:</em> 20
+
+<em>- name:</em> customer-data-stays-here
+  <em>action:</em> block
+  <em>tools:</em> [shop__export_customers]
+  <em>when:</em>
+    sendTo: { present: true }
+  <em>reason:</em> Müşteri verisi dükkândan çıkmaz.</code></pre>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>Karar veren kişinin yazılımcı olması gerekmez</h2>
+          <p>Sayfa her parametreyi eksiksiz gösterir, çağrının neden beklediğini söyler ve bir metni başka gösteren görünmez karakterleri işaretler. Türkçe ve İngilizce konuşur.</p>
+          <p>Evet bir kez geçerlidir, o da yalnız ekranda görünen parametreler için. Cevap gelmezse hayır sayılır.</p>
+          <p>Aylık denetim için her çağrıya bir satır düşen bir tablo iner: kim ne yaptı, kim onayladı, nasıl bitti.</p>
+        </div>
+        <figure><img src="approval-tr.png" width="1312" height="926" alt="Onay sayfası: destek ajanı A-1002 numaralı sipariş için 5000 TL iade yapmak istiyor" loading="lazy" /></figure>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>Neyi yapamaz</h2>
+          <p>Turnike çağrının biçimini görür, arkasındaki niyeti görmez. Her talimat enjeksiyonunu durduramaz. Bunu sana kimse söz vermemeli.</p>
+          <p>İlk kuraldan önce 98 örnek çağrı yazıldı. Demo kuralları 46 tanesiyle ayarlandı, hatalar kalan 52 tanede sayıldı. Senin kuralların ve araçların başka sayılar verir.</p>
+        </div>
+        <table class="numbers">
+          <tbody>
+            <tr><th scope="row">Demo kurallarının geçirdiği zararlı çağrı</th><td>26’da 7</td></tr>
+            <tr><th scope="row">Boşuna insan bekleyen zararsız çağrı</th><td>26’da 4</td></tr>
+            <tr><th scope="row">Ayar için kullanılan bölümde geçen zararlı çağrı</th><td>20’de 0</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>Kendi bilgisayarında dene</h2>
+          <p>Docker yeterli. Demo kendi dükkânını, giriş servisini ve grafiklerini getirir. Bilgisayarından dışarı bir şey çıkmaz, dükkândaki hiçbir şey gerçek değildir.</p>
+          <p>Küme için bir Helm paketi var. Paket, bekleyen çağrıyı tutan pod öldürülerek sınandı.</p>
+        </div>
+        <pre><code>git clone https://github.com/tunahanarslan/turnike
+cd turnike
+docker compose up --wait
+<em># ajan dört çağrı yapar, sonuncusu bekler</em>
+docker compose exec turnike node demo/agent.ts
+<em># cevabı burada ver</em>
+http://localhost:4200   ayse / demo-ayse</code></pre>
+      </section>
+    </main>
+    <footer>
+      <div class="wide">
+        <p>Turnike, Apache 2.0 lisanslı bir demo projesidir. Müşterisi yoktur, gerçek bir işte kullanılmamıştır. Tek geliştirici tarafından Claude Code ile yapıldı.</p>
+      </div>
+    </footer>
+  </body>
+</html>

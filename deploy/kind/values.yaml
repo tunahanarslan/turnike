@@ -1,0 +1,11 @@
+# The chart on the test cluster. The issuer is what the browser sees, the internal address is what the pods reach.
+publicUrl: http://localhost:4205
+oidc:
+  issuer: http://localhost:4206/realms/turnike
+  internalUrl: http://keycloak:8080/realms/turnike
+existingSecret: turnike
+env:
+  SHOP_URL: http://shop:8080/mcp
+service:
+  type: NodePort
+  nodePort: 30200

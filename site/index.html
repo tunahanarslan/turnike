@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Turnike: your AI agent asks before it acts</title>
+    <meta name="description" content="Turnike stands between your AI agents and the systems they use. Rules let the harmless calls pass. The rest waits until one of you says yes, and the log shows who that was." />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="alternate" hreflang="tr" href="tr.html" />
+    <link rel="stylesheet" href="site.css" />
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="sign">
+      <div class="wide">
+        <div class="top">
+          <span class="brand"><img src="icon.svg" alt="" />Turnike</span>
+          <a href="https://github.com/tunahanarslan/turnike">Code</a>
+          <a href="tr.html" lang="tr">Türkçe</a>
+        </div>
+        <div class="hero">
+          <h1>Your agent asks before it acts.</h1>
+          <p>Turnike stands between your AI agents and the systems they use. Rules let the harmless calls pass. The rest waits until one of you says yes, and the log shows who that was.</p>
+        </div>
+      </div>
+    </header>
+    <main class="wide">
+      <div class="gate">
+        <div class="lanes">
+          <div class="lane pass"><h2>Passes</h2><ul id="pass"></ul></div>
+          <div class="lane wait"><h2>Waits for you</h2><div id="wait" aria-live="polite"></div></div>
+          <div class="lane stop"><h2>Stops here</h2><ul id="stop"></ul></div>
+        </div>
+        <div class="record">
+          <div class="head">
+            <h2>Log</h2>
+            <p class="state" id="state" role="status"></p>
+            <button type="button" id="tamper"></button>
+          </div>
+          <div class="scroll"><table><tbody id="rows"></tbody></table></div>
+          <p class="small">This is a small model that runs in your browser. Answer the call, then change the past and see what the log says.</p>
+        </div>
+      </div>
+
+      <section class="two">
+        <div>
+          <h2>You write down what may pass</h2>
+          <p>One file holds the rules: which agent, which tool, which values, how often per day. If two rules disagree, the stricter one wins, so their order never matters.</p>
+          <p>A tool that no rule mentions waits for a person. A new tool on one of your servers is never open by accident.</p>
+        </div>
+        <pre><code><em>- name:</em> small-refund-lira
+  <em>action:</em> allow
+  <em>agents:</em> [support-bot]
+  <em>tools:</em> [shop__refund_order]
+  <em>when:</em>
+    amount: { max: 250 }
+    currency: { is: TRY }
+  <em>perDay:</em> 20
+
+<em>- name:</em> customer-data-stays-here
+  <em>action:</em> block
+  <em>tools:</em> [shop__export_customers]
+  <em>when:</em>
+    sendTo: { present: true }
+  <em>reason:</em> Customer data never leaves the shop.</code></pre>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>The person who decides does not have to be a developer</h2>
+          <p>The page shows every argument in full, says why the call waits, and marks invisible characters that make a text look like another one. It speaks English and Turkish.</p>
+          <p>A yes counts once, for exactly these arguments. No answer counts as a no.</p>
+          <p>For the monthly check there is a table with one line per call: who did what, who approved it, how it ended.</p>
+        </div>
+        <figure><img src="approval-en.png" width="1312" height="926" alt="The approval page: the support agent wants to refund 5000 TRY for order A-1002" loading="lazy" /></figure>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>What it cannot do</h2>
+          <p>Turnike sees the form of a call, not the thought behind it. It cannot stop every prompt injection, and nobody should promise you that.</p>
+          <p>98 example calls were written before the first rule. The demo rules were tuned on 46 of them, and the mistakes were counted on the other 52. Your rules and your tools will give other numbers.</p>
+        </div>
+        <table class="numbers">
+          <tbody>
+            <tr><th scope="row">Harmful calls that the demo rules let pass</th><td>7 of 26</td></tr>
+            <tr><th scope="row">Harmless calls that had to wait for a person</th><td>4 of 26</td></tr>
+            <tr><th scope="row">Harmful calls that passed in the part used for tuning</th><td>0 of 20</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="two">
+        <div>
+          <h2>Try it on your computer</h2>
+          <p>You need Docker. The demo brings its own shop, sign in service and dashboards. Nothing leaves your computer, and nothing in the shop is real.</p>
+          <p>For a cluster there is a Helm chart. It is tested by killing the pod that holds a waiting call.</p>
+        </div>
+        <pre><code>git clone https://github.com/tunahanarslan/turnike
+cd turnike
+docker compose up --wait
+<em># an agent makes four calls, the last one waits</em>
+docker compose exec turnike node demo/agent.ts
+<em># answer it here</em>
+http://localhost:4200   ayse / demo-ayse</code></pre>
+      </section>
+    </main>
+    <footer>
+      <div class="wide">
+        <p>Turnike is a demo project under the Apache 2.0 licence. It has no customers and has not been used in production. It was built by one developer with Claude Code.</p>
+      </div>
+    </footer>
+  </body>
+</html>
