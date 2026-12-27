@@ -10,7 +10,7 @@ import { join } from "node:path";
 const IMAGE = "turnike:0.1.0";
 const folder = mkdtempSync(join(tmpdir(), "turnike-"));
 // A file of its own, so that the clusters and the current context of this computer stay as they are.
-const env = { ...process.env, KUBECONFIG: join(folder, "kubeconfig") };
+const env: NodeJS.ProcessEnv = { ...process.env, KUBECONFIG: join(folder, "kubeconfig") };
 const started = Date.now();
 
 function run(command: string, ...args: string[]): void {

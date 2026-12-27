@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Db } from "../../src/db.ts";
-import { listHolds } from "../../src/holds.ts";
+import { listHolds, useApproval } from "../../src/holds.ts";
 import { verify } from "../../src/log.ts";
 import { answer, call, events, KEY, newDatabase, startGateway, TOKEN, textOf, waitingHold } from "./setup.ts";
 
@@ -222,6 +222,16 @@ describe("a person decides", () => {
     const results = await Promise.all(pending);
     expect(results.filter((result) => !result.isError)).toHaveLength(1);
     expect(first.done).toHaveLength(1);
+  });
+
+  test("of many gateways that reach for one approval at the same moment, one gets it", async () => {
+    const one = await start({ config: (config) => (config.holds.waitSeconds = 0) });
+    await call(await one.connect(), "shop__refund_order", refund);
+    const hold = await waitingHold(db);
+    expect(await useApproval(db, KEY, hold.id)).toBe(false);
+    await answer(db, true);
+    const got = await Promise.all(Array.from({ length: 8 }, () => useApproval(db, KEY, hold.id)));
+    expect(got.filter(Boolean)).toHaveLength(1);
   });
 
   test("a gateway that disappears does not lose the question or the answer", async () => {

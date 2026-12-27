@@ -11,7 +11,7 @@ const t = tr
         approved: "onaylandı",
         rejected: "reddedildi",
       },
-      wants: "destek ajanı bunu yapmak istiyor:",
+      wants: "Destek ajanı bunu yapmak istiyor:",
       yes: "Bir kez onayla",
       no: "Reddet",
       next: "Sıradaki çağrı",
@@ -26,7 +26,7 @@ const t = tr
     }
   : {
       events: { allowed: "allowed", blocked: "blocked", held: "held", approved: "approved", rejected: "rejected" },
-      wants: "the support agent wants to do this:",
+      wants: "The support agent wants to do this:",
       yes: "Approve once",
       no: "Reject",
       next: "Next call",
@@ -176,4 +176,6 @@ $("tamper").onclick = async () => {
   await showLog();
 };
 
-for (let i = 0; i < 3; i++) await step();
+(async () => {
+  for (let i = 0; i < 3; i++) await step();
+})();

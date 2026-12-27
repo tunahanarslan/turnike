@@ -1,0 +1,65 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npx vitest run --project unit --project web
+      - run: npm run build
+      # The mistakes on the test part of the labelled calls may not become more than the README says.
+      - run: node eval/rules.ts test --max-allowed 7 --max-held 4
+
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npx vitest run --project integration
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: docker compose up --build --wait --wait-timeout 300
+      - run: node scripts/smoke.ts
+        env:
+          PROMETHEUS_URL: http://localhost:4203
+          JAEGER_URL: http://localhost:4204
+      - if: failure()
+        run: docker compose ps && docker compose logs --tail 50
+
+  kubernetes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: helm lint deploy/helm/turnike --values deploy/kind/values.yaml --set-file config=config/turnike.yaml
+      - run: node scripts/kind.ts
