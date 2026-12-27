@@ -64,20 +64,22 @@ Invisible characters are written as codes here. Repeat it with `node eval/output
 
 ## How much time does the gateway add?
 
-These numbers are from before the check of answers and the limits were added. The only later try ran on a computer that was busy with other work, where the direct calls were slower too, so it says nothing and is not shown.
-
 [demo/latency.ts](../demo/latency.ts) calls the same tool directly and through Turnike, in turns, inside the Docker network of the demo. Each call that is allowed writes two entries to the log, and each of them is on disk before the call goes on.
 
-1500 calls each way, 27 December 2026, in milliseconds:
+Measured on 27 December 2026 in three rounds. In each round the version from before the check of answers and the limits (commit e8291c0) and the present one ran one after the other, with the same database server and the same shop, 1500 calls each way. The table has the middle one of the three rounds, in milliseconds:
 
-|                                       | p50  | p95   | p99   |
-| ------------------------------------- | ---- | ----- | ----- |
-| One at a time, direct                 | 2.1  | 3.6   | 5.4   |
-| One at a time, through Turnike        | 10.8 | 15.2  | 20.3  |
-| Ten at the same time, direct          | 12.6 | 30.9  | 41.0  |
-| Ten at the same time, through Turnike | 72.7 | 133.0 | 158.2 |
+|                                              | p50  | p95   | p99   |
+| -------------------------------------------- | ---- | ----- | ----- |
+| One at a time, direct                        | 2.0  | 4.3   | 9.7   |
+| One at a time, before the four checks        | 10.9 | 28.8  | 52.9  |
+| One at a time, now                           | 11.2 | 22.0  | 37.5  |
+| Ten at the same time, direct                 | 12.6 | 31.3  | 45.6  |
+| Ten at the same time, before the four checks | 98.3 | 215.8 | 347.9 |
+| Ten at the same time, now                    | 63.8 | 309.2 | 483.0 |
 
-So a typical call takes about 9 ms longer when calls come one at a time, and about 60 ms longer when ten come together.
+So a typical call takes about 9 ms longer when calls come one at a time, with the four checks and without them. When ten come together, it takes about 50 ms longer.
+
+**The slowest calls got slower.** With ten at the same time, 5 of 100 calls took longer than 272 to 487 ms, depending on the round. Before the four checks it was 125 to 236 ms. All calls of the test belong to one task, and calls of one task wait for the same row in the database, so that no two of them can take the last place under a limit. This is the likely reason, but it was not measured separately. The lower median of the present version is not an improvement either, the rounds were too different for that.
 
 The computer is a desktop with Windows 10 and Docker Desktop (6 processors and 8 GB for Docker), and other programs were running. With ten calls at the same time the calls wait for each other, because the log is one chain and only one entry can be added at a time. That is the price of a log in which every entry depends on the one before.
 
