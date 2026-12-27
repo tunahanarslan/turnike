@@ -87,6 +87,7 @@ Other limits:
 - If a server changes what one of its tools does, Turnike does not notice.
 - Regular expressions in the rules are run as they are. A badly written one can be slow.
 - Only tools are passed on. Resources and prompts of the MCP servers are not.
+- A server that Turnike starts itself (stdio) is started twice for each new connection, once by the MCP SDK to ask for its protocol version. The first call after a start is slow.
 - An approver sees that a secret is there, but not which one.
 
 ## Other projects

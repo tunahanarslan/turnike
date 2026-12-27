@@ -10,7 +10,8 @@ export default defineConfig({
           name: "integration",
           include: ["tests/integration/**/*.test.ts"],
           globalSetup: ["tests/integration/postgres.ts"],
-          testTimeout: 20_000,
+          // Generous, because these tests ask what happens and not how fast.
+          testTimeout: 60_000,
           hookTimeout: 60_000,
         },
       },

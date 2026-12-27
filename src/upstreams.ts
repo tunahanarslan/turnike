@@ -52,7 +52,8 @@ class Upstream {
   async tools(): Promise<Tool[]> {
     if (this.#tools && this.#tools.until > Date.now()) return this.#tools.list;
     const client = await this.#connected();
-    const { tools } = await client.listTools({}, { timeout: 10_000 });
+    // A server that is started here answers only when it is up, so this limit is also the time it has to start.
+    const { tools } = await client.listTools({}, { timeout: this.#config.timeoutSeconds * 1000 });
     this.#tools = { list: tools, until: Date.now() + LIST_FOR_MS };
     return tools;
   }
